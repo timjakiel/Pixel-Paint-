@@ -25,6 +25,9 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px;pointer-events
 
 #busy{position:absolute;inset:auto 0 14px;margin:auto;width:max-content;background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:12px;font-weight:700}
 
+#update{border-radius:0;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+.version{text-align:center;font-size:13px;color:var(--soft)}
+
 /* Gallery */
 h2{font-size:20px;line-height:1.2;margin:0 0 10px}
 #install{background:var(--go);color:var(--go-ink);padding:calc(12px + env(safe-area-inset-top)) 20px 12px}

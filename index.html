@@ -16,6 +16,7 @@
 </head>
 <body>
 <p id="install" hidden><strong>Add this to your Home Screen first.</strong> Tap Share, then Add to Home Screen, and open it from there. Pictures you start here in Safari won't move over.</p>
+<button id="update" class="go" hidden>New version ready. Tap to update.</button>
 <input type="file" id="file" accept="image/*">
 <input type="file" id="anyFile">
 <main id="welcome" hidden>
@@ -28,6 +29,7 @@
     <label class="button go" for="file" id="pick">Choose a photo</label>
     <label class="button" for="anyFile">Open a gift</label>
     <button id="openRestore">Restore a backup</button>
+    <p class="version"></p>
   </div>
 </main>
 
@@ -43,6 +45,7 @@
     <label class="button" for="anyFile">Open a gift</label>
     <button id="openBackup">Back up or restore</button>
   </div>
+  <p class="version"></p>
 </main>
 
 <main id="editor" hidden>

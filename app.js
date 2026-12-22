@@ -12,6 +12,7 @@
       shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
+  const VERSION = '5.3'; // keep the same as in sw.js
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
 
   const $ = (id) => document.getElementById(id);
@@ -286,9 +287,13 @@
 
   // ---------- Moving between screens ----------
   let installed = false;
+  let screen = null; // which screen is showing
+  let updateReady = false;
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
   function show(name) {
     $('install').hidden = framed || installed || !iPhone || !['welcome', 'gallery'].includes(name);
+    screen = name;
+    offerUpdate();
     for (const id of ['welcome', 'gallery', 'editor', 'finish', 'maker']) $(id).hidden = id !== name;
     scrollTo(0, 0);
   }
@@ -612,8 +617,36 @@
     });
   }
 
+  // ---------- Updates ----------
+  // A new version installs itself in the background. The button only reloads the
+  // app sooner, and only shows where there is nothing to interrupt.
+  function offerUpdate() {
+    $('update').hidden = !updateReady || !['welcome', 'gallery'].includes(screen);
+  }
+  $('update').addEventListener('click', () => location.reload());
+
+  function watchForUpdates() {
+    const sw = navigator.serviceWorker;
+    const first = !sw.controller; // the very first visit isn't an update
+    sw.addEventListener('controllerchange', () => {
+      if (first) return;
+      updateReady = true;
+      offerUpdate();
+    });
+    sw.register('sw.js').then((reg) => {
+      // iPhones often bring the app back without reloading it, so look again then.
+      let looked = Date.now();
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || Date.now() - looked < 60000) return;
+        looked = Date.now();
+        reg.update().catch(() => {}); // offline is fine
+      });
+    }).catch(() => {});
+  }
+
   // ---------- Opening the app ----------
   installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  if (!framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  for (const el of document.querySelectorAll('.version')) el.textContent = `Version ${VERSION}`;
+  if (!framed && 'serviceWorker' in navigator) watchForUpdates();
   openGallery();
 }
