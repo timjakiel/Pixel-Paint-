@@ -1,4 +1,4 @@
-// Quiet, sleepy lofi, made up as it goes by the phone itself. There is no
+// Rainy day lofi, made up as it goes by the phone itself. There is no
 // recording, so there is nothing to download or license, and it never runs out.
 const Music = (() => {
   const KEY = 'dabble-music';
@@ -7,17 +7,54 @@ const Music = (() => {
   const hz = (note) => 440 * 2 ** ((note - 69) / 12);
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-  const BEAT = 60 / 68; // slow and sleepy
-  const BAR = BEAT * 4;
-  const SWING = BEAT * 0.62; // the off-beat lands a little late
-  // Each chord: the bass note, then the notes above it. Every tune is four bars.
-  const TUNES = [
-    [[41, 57, 60, 64, 67], [40, 55, 59, 62, 66], [38, 57, 60, 64, 65], [43, 53, 57, 59, 64]],
-    [[38, 53, 57, 60, 64], [43, 53, 57, 59, 64], [36, 55, 59, 62, 64], [45, 55, 60, 64, 67]],
-    [[45, 55, 59, 60, 64], [38, 53, 57, 60, 64], [41, 55, 57, 60, 64], [40, 55, 59, 62, 64]],
-    [[41, 55, 57, 60, 64], [43, 57, 59, 62, 64], [40, 55, 59, 62, 67], [45, 55, 60, 64, 71]],
+  // Notes above the root for each kind of chord, chosen so that neighbors in a
+  // song share few notes and each change is easy to hear.
+  const KINDS = {
+    maj9: [4, 7, 11, 14], m9: [3, 7, 10, 14], m7: [0, 3, 7, 10], m6: [0, 3, 7, 9],
+    dom: [0, 4, 7, 10], alt: [1, 4, 7, 10], half: [0, 3, 6, 10],
+  };
+  // Every song has two halves, each a list of bars. A chord is its distance from
+  // the home note and its kind, and a bar holds one chord or two.
+  const SONGS = [
+    {
+      a: ['0 maj9', '9 alt', '2 m9', '7 dom'],
+      b: ['5 maj9', '5 m6', '4 m7', '9 alt', '2 m9', '7 dom', '0 maj9', '2 m9,7 dom'],
+    },
+    {
+      a: ['5 maj9', '7 dom', '4 m7', '9 m9'],
+      b: ['2 m9', '4 alt', '9 m9', '2 dom', '5 maj9', '5 m6', '0 maj9', '4 alt'],
+    },
+    {
+      minor: true,
+      a: ['0 m9', '5 m9', '10 dom', '3 maj9'],
+      b: ['8 maj9', '2 half,7 alt', '0 m9', '3 dom', '8 maj9', '10 dom', '0 m9', '7 alt'],
+    },
+    {
+      a: ['0 maj9', '11 half,4 alt', '9 m9', '7 m9,0 dom'],
+      b: ['5 maj9', '10 dom', '0 maj9', '9 alt', '2 m9', '5 m6,7 dom', '4 m7,9 alt', '2 m9,7 dom'],
+    },
+    {
+      minor: true,
+      a: ['0 m9', '8 maj9', '3 maj9', '10 dom'],
+      b: ['5 m9', '10 dom', '3 maj9', '8 maj9', '2 half', '7 alt', '0 m9', '0 dom'],
+    },
+  ].map(({ a, b, minor = false }) => {
+    const read = (bars) => bars.map((bar) => bar.split(',').map((c) => c.split(' ')).map(([root, kind]) => ({ root: +root, kind })));
+    return { a: read(a), b: read(b), minor };
+  });
+  // When the keys play in a bar, in beats, and how hard.
+  const COMPS = [
+    [[0, 1], [1.5, 0.6], [2.5, 0.75]],
+    [[0, 0.9], [2, 0.75], [3.5, 0.55]],
+    [[0.5, 0.8], [1.5, 0.6], [3, 0.8]],
+    [[0, 1], [1, 0.5], [2.5, 0.8], [3.5, 0.5]],
   ];
-  const SCALE = [67, 69, 72, 74, 76, 79, 81, 84]; // C major pentatonic, fits every chord
+  // Rhythms for the tune: which of the 16 half-beats in two bars get a note.
+  const RIFFS = [
+    [0, 3, 4, 6, 10, 11, 12], [1, 2, 3, 6, 8, 11], [0, 2, 3, 5, 8, 10, 11, 14], [3, 4, 6, 7, 11, 12, 14], [0, 1, 3, 6, 9, 11, 12],
+  ];
+  const KICKS = [[0, 1.5, 2.5], [0, 2.5], [0, 1.75, 2.5, 3.5], [0, 0.75, 2.5]];
+  const PLAN = ['intro', 'intro', ...Array(8).fill('a'), ...Array(8).fill('b'), ...Array(8).fill('a'), 'out', 'out'];
 
   // Sets up the sound on any audio context and returns a function that writes
   // the music up to a given time.
@@ -40,13 +77,13 @@ const Music = (() => {
     }
     room.buffer = echo;
     const wet = ctx.createGain();
-    wet.gain.value = 0.4;
+    wet.gain.value = 0.35;
     room.connect(wet).connect(out);
 
     // Keys and tune go through a dull filter, like an old tape.
     const tape = ctx.createBiquadFilter();
     tape.type = 'lowpass';
-    tape.frequency.value = 1700;
+    tape.frequency.value = 2600;
     tape.connect(out);
     tape.connect(room);
     // A slow wobble in pitch, also like an old tape.
@@ -102,63 +139,137 @@ const Music = (() => {
       const free = source.onended;
       source.onended = () => { free(); filter.disconnect(); };
     }
-    const kick = (start, loud) => tone('sine', 50, start, 0.004, 0.3, 0.2 * loud, out, 31);
-    const snare = (start) => { brush(start, 'bandpass', 1500, 0.22, 0.09); tone('triangle', 55, start, 0.003, 0.12, 0.04, out, 50); };
-    const hat = (start, loud) => brush(start, 'highpass', 6500, 0.07, 0.022 * loud);
+    const kick = (start, loud) => tone('sine', 52, start, 0.004, 0.28, 0.2 * loud, out, 31);
+    const snare = (start) => { brush(start, 'bandpass', 1700, 0.2, 0.1); tone('triangle', 57, start, 0.003, 0.1, 0.045, out, 51); };
+    const hat = (start, loud) => brush(start, 'highpass', 6500, 0.06, 0.024 * loud);
 
-    const loose = () => Math.random() * 0.018; // nobody plays exactly on the beat
+    // The bass has a quieter copy an octave up, because phone speakers lose low notes.
+    function bass(note, start, length, loud) {
+      tone('triangle', note, start, 0.015, length, 0.15 * loud, tape);
+      tone('sine', note + 12, start, 0.015, length, 0.06 * loud, tape);
+    }
 
-    let tune = pick(TUNES);
-    let bar = 0;
-    let step = 3;
-    let drums = false;
-    let phrase = [];
+    const loose = () => Math.random() * 0.014; // nobody plays exactly on the beat
+
+    let song = null;
+    let home = 0; // the home note, 0 to 11 with 0 as C
+    let beat = 0.7; // seconds
+    let riffs = null;
+    let comps = null;
+    let kicks = null;
+    let bar = PLAN.length;
+    let top = 0; // the highest note of the last chord
     let time = ctx.currentTime + 0.1;
 
+    const other = (list, last) => pick(list.filter((x) => x !== last));
+    const riff = (last) => {
+      const slots = other(RIFFS, last?.slots);
+      let at = 0;
+      return { slots, shape: slots.map(() => (at += pick([-2, -1, 1, 1, 2]))) };
+    };
+
+    function newSong() {
+      song = other(SONGS, song);
+      home = (home + pick([2, 3, 5, 7, 9])) % 12;
+      beat = 60 / (82 + Math.random() * 8);
+      const first = riff();
+      riffs = { a: first, b: riff(first) };
+      const comp = pick(COMPS);
+      comps = { a: comp, b: other(COMPS, comp) };
+      const boom = pick(KICKS);
+      kicks = { a: boom, b: other(KICKS, boom) };
+      bar = 0;
+    }
+
+    // The chord's notes in the middle of the keyboard. The whole hand moves up or
+    // down each time instead of sitting in one place.
+    function voicing({ root, kind }) {
+      const from = (low) => KINDS[kind].map((n) => low + (((home + root + n - low) % 12) + 12) % 12).sort((a, b) => a - b);
+      const ways = [51, 53, 55, 57, 59, 61].map(from).filter((notes) => Math.abs(notes[3] - top) >= 3);
+      const notes = pick(ways.length ? ways : [from(56)]);
+      top = notes[3];
+      return notes;
+    }
+
+    // The nearest note to `want` that suits the chord. Strong beats get the
+    // chord's own notes, and the rest can pass through the scale.
+    function suits(want, { root, kind }, strong) {
+      const chord = KINDS[kind].map((n) => (home + root + n) % 12);
+      const scale = [0, 2, 4, 5, 7, 9, 11].map((n) => (home + (song.minor ? 3 : 0) + n) % 12)
+        .filter((n) => !chord.includes((n + 11) % 12)); // a step above a chord note clashes
+      const fine = strong ? chord : [...chord, ...scale];
+      for (let d = 0; d < 7; d++) {
+        for (const note of [want + d, want - d]) if (fine.includes(((note % 12) + 12) % 12)) return note;
+      }
+      return want;
+    }
+
     function writeBar(start) {
-      const [bass, ...notes] = tune[bar % 4];
+      const part = PLAN[bar];
+      const half = part === 'b' ? 'b' : 'a';
+      const chords = song[half][(part === 'intro' ? bar : bar - 2) % song[half].length];
+      const inPart = (bar - 2) % 8;
+      const swing = (b) => start + (Math.floor(b) + (b % 1 === 0.5 ? 0.58 : b % 1)) * beat; // off-beats land a little late
+      const chordAt = (b) => chords[Math.min(chords.length - 1, Math.floor((b * chords.length) / 4))];
+      const drums = part === 'a' || part === 'b';
 
-      notes.forEach((note, i) => key(note, start + i * 0.028 + loose(), 0.9, 4.2));
-      if (Math.random() < 0.6) notes.slice(1).forEach((note) => key(note, start + BEAT * 2 + SWING + loose(), 0.5, 2));
+      const shapes = chords.map(voicing);
+      const hits = drums ? comps[half].slice() : [[0, 0.9]];
+      // Two chords in a bar: make sure the second one gets its own hit.
+      if (chords.length > 1 && !hits.some(([b]) => b === 2 || b === 2.5)) hits.push([2, 0.8]);
+      for (const [b, loud] of hits) {
+        shapes[chords.indexOf(chordAt(b))].forEach((note, i) => key(note, swing(b) + i * 0.014 + loose(), loud * 0.85, drums ? 1.6 : 3.4));
+      }
 
-      tone('triangle', bass, start, 0.02, 2.2, 0.15, tape);
-      tone('triangle', bass, start + BEAT * 2 + SWING, 0.02, 1.2, 0.1, tape);
+      const low = (c) => 36 + (home + c.root) % 12 + ((home + c.root) % 12 < 4 ? 12 : 0);
+      if (chords.length > 1) {
+        bass(low(chords[0]), swing(0), 1.1, 1);
+        bass(low(chords[1]), swing(2), 1.1, 1);
+      } else {
+        bass(low(chords[0]), swing(0), drums ? 1.2 : 2.6, 1);
+        if (drums) {
+          bass(low(chords[0]) + (KINDS[chords[0].kind].includes(6) ? 6 : 7), swing(1.5), 0.7, 0.7);
+          bass(low(chords[0]), swing(2.5), 1, 0.85);
+        }
+      }
 
       if (drums) {
-        kick(start, 1);
-        kick(start + BEAT * 2 + (Math.random() < 0.5 ? SWING : 0), 0.8);
-        snare(start + BEAT + loose());
-        snare(start + BEAT * 3 + loose());
-        for (let beat = 0; beat < 4; beat++) {
-          hat(start + beat * BEAT + loose(), 1);
-          if (Math.random() < 0.8) hat(start + beat * BEAT + SWING + loose(), 0.6);
+        const fill = inPart === 7;
+        kicks[half].forEach((b, i) => kick(swing(b), i ? 0.75 : 1));
+        snare(swing(1) + loose());
+        snare(swing(3) + loose());
+        if (fill) snare(swing(3.5));
+        for (let b = 0; b < 4; b += 0.5) hat(swing(b) + loose(), b % 1 ? 0.6 : 1);
+        if (Math.random() < 0.4) hat(swing(pick([1.75, 3.75])), 0.45);
+      }
+
+      // The tune: a two-bar riff that comes back over new chords, then lands on a
+      // long note at the end of the part. It sits higher in the second half.
+      if (drums) {
+        const { slots, shape } = riffs[half];
+        const middle = (half === 'b' ? 78 : 74) - (inPart % 4 >= 2 ? 2 : 0);
+        const second = inPart % 2;
+        if (inPart === 7) key(suits(middle, chordAt(0), true), swing(0) + loose(), 0.95, 3);
+        else {
+          slots.forEach((slot, i) => {
+            if (slot >= 8 !== Boolean(second)) return;
+            const b = (slot % 8) / 2;
+            const want = Math.max(66, Math.min(86, middle + shape[i] * 2));
+            key(suits(want, chordAt(b), b % 1 === 0), swing(b) + loose(), 0.95, 1.3);
+          });
         }
       }
-
-      // The tune: a short phrase, answered by the same rhythm two bars later.
-      if (bar % 4 === 0) {
-        phrase = [];
-        for (let slot = 1; slot < 8; slot++) if (Math.random() < 0.42) phrase.push(slot);
-      }
-      if (bar >= 4 && bar % 2 === 0) {
-        for (const slot of phrase) {
-          step = Math.min(SCALE.length - 1, Math.max(0, step + pick([-2, -1, -1, 0, 1, 1, 2])));
-          key(SCALE[step], start + Math.floor(slot / 2) * BEAT + (slot % 2) * SWING + loose(), 0.75, 1.8);
-        }
-      }
-
-      // Now and then a crackle, like dust on a record.
-      for (let i = 0; i < 5; i++) brush(start + Math.random() * BAR, 'highpass', 2500, 0.012, 0.008 + Math.random() * 0.02);
-
       bar++;
-      if (bar % 8 === 0) drums = !drums || Math.random() < 0.7; // the beat drops out sometimes
-      if (bar === 16) { bar = 0; tune = pick(TUNES.filter((t) => t !== tune)); }
     }
 
     return function writeUntil(end) {
       // Phones can hold the clock while asleep; never try to write into the past.
       if (time < ctx.currentTime) time = ctx.currentTime + 0.1;
-      while (time < end) { writeBar(time); time += BAR; }
+      while (time < end) {
+        if (bar === PLAN.length) newSong();
+        writeBar(time);
+        time += beat * 4;
+      }
     };
   }
 
