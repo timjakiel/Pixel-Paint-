@@ -12,7 +12,7 @@
       shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
-  const VERSION = '6.3'; // keep the same as in sw.js
+  const VERSION = '6.4'; // keep the same as in sw.js
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
 
   const $ = (id) => document.getElementById(id);

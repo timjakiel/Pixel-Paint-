@@ -32,6 +32,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px;pointer-events
 h2{font-size:20px;line-height:1.2;margin:0 0 10px}
 #install{background:var(--go);color:var(--go-ink);padding:calc(12px + env(safe-area-inset-top)) 20px 12px}
 #gallery{max-width:900px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));display:grid;gap:28px}
+/* Big curves behind the pictures. Every color is dark enough for white words. */
+#gallery{--ink:#fff;--soft:#f1eff6;--field:#17213fb0;--go:#fff;--go-ink:#23366b;color:var(--ink)}
+#gallery::before{content:"";position:fixed;z-index:-1;inset:0;height:100lvh;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 390 844%22%3E%3Cpath fill=%22%239f5642%22 d=%22M0 0h390v844H0z%22/%3E%3Cpath fill=%22%23345fb0%22 d=%22M390 96C322 88 262 128 214 196 160 272 84 262 0 318v526h390z%22/%3E%3Cpath fill=%22%2375647d%22 d=%22M390 300c-62 18-104 84-100 168 4 78 40 120 100 134z%22/%3E%3Cpath fill=%22%2355648f%22 d=%22M0 420c96-34 208 6 268 112 44 78 58 190 40 312H0z%22/%3E%3Cpath fill=%22%239f5642%22 d=%22M390 690c-70-14-128 34-152 154h152z%22/%3E%3C/svg%3E") 50%/cover}
+body:has(#gallery:not([hidden])){background:#9f5642}
 #gallery header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #gallery h1{margin:0}
 #gallery header .go{width:auto;min-height:48px}

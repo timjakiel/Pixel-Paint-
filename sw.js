@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the phone so it opens without internet.
 // Change VERSION here and in app.js every time any file changes, or phones keep
 // the old app.
-const VERSION = '6.3';
+const VERSION = '6.4';
 const CACHE = `pixel-paint-${VERSION}`;
 const FILES = [
   './', 'style.css', 'converter.js', 'shapes.js', 'puzzle.js', 'store.js', 'boards.js', 'hints.js', 'music.js', 'ads.js', 'painter.js', 'finish.js', 'gift.js', 'app.js',
