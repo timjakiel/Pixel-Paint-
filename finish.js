@@ -23,9 +23,9 @@ const Finish = (() => {
     $('seeArt').setAttribute('aria-pressed', which === 'art');
   }
 
-  // Each little square of the art fades at its own moment, under fireworks that
-  // are over by the time the note shows.
-  function melt() {
+  // Each little square of the art fades at its own moment. With fireworks, they go
+  // off over the finished art first and are gone before the melt begins.
+  function melt(fireworks) {
     const mine = ++run;
     const top = document.createElement('canvas');
     top.width = top.height = SIDE;
@@ -36,10 +36,11 @@ const Finish = (() => {
     const img = m.createImageData(TILES, TILES);
     const start = Float32Array.from({ length: TILES * TILES }, (_, i) =>
       0.45 * Math.random() + 0.3 * (1 - Math.floor(i / TILES) / TILES));
-    const hold = calm.matches ? 200 : 900;
+    const party = fireworks && !calm.matches;
+    const hold = calm.matches ? 200 : party ? 2200 : 900;
     const length = calm.matches ? 600 : 3200;
     put(now.art);
-    const sky = calm.matches ? null : Fireworks.start({ squares: now.crisp, length: hold + length });
+    const sky = party ? Fireworks.start({ squares: now.crisp, length: hold }) : null;
     return new Promise((done) => {
       let began = null;
       function frame(time) {
@@ -47,8 +48,9 @@ const Finish = (() => {
         began ??= time;
         const k = (time - began - hold) / length;
         if (k >= 1) { sky?.end(); look('photo'); done(true); return; }
-        sky?.draw(time - began);
-        if (k > 0) {
+        if (k <= 0) sky?.draw(time - began);
+        else {
+          sky?.end();
           start.forEach((s, i) => {
             const f = calm.matches ? k : Math.min(1, Math.max(0, (k - s) / 0.25));
             img.data[i * 4 + 3] = 255 * (1 - f * f * (3 - 2 * f));
@@ -68,16 +70,16 @@ const Finish = (() => {
     });
   }
 
-  async function play() {
+  async function play(fireworks) {
     $('finish').classList.add('waiting'); // hides the note and buttons
     scrollTo(0, 0);
     // If a tap cut the melt short, the note should still appear.
-    await melt();
+    await melt(fireworks);
     $('finish').classList.remove('waiting');
   }
 
   // art: a canvas. photo: an image, or null. crisp: keep the art's square edges
-  // sharp. artName: what its button says. fresh: play the melt first.
+  // sharp. artName: what its button says. fresh: play fireworks and the melt first.
   function open({ art, artName, crisp, photo, title, note, fresh }) {
     view.width = view.height = SIDE;
     now = { art, photo, crisp };
@@ -88,7 +90,7 @@ const Finish = (() => {
     $('looks').hidden = $('replay').hidden = !photo;
     $('finish').classList.remove('waiting');
     if (!photo) look('art');
-    else if (fresh) play();
+    else if (fresh) play(true);
     else look('photo');
   }
 
@@ -96,6 +98,6 @@ const Finish = (() => {
 
   $('seePhoto').addEventListener('click', () => look('photo'));
   $('seeArt').addEventListener('click', () => look('art'));
-  $('replay').addEventListener('click', play);
+  $('replay').addEventListener('click', () => play(false));
   return { open, close };
 })();

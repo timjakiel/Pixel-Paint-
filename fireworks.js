@@ -1,4 +1,4 @@
-// A few seconds of fireworks over the whole screen. Every spark's place is
+// A quick burst of fireworks over the whole screen. Every spark's place is
 // worked out from the time alone, so a slow phone drops frames, not sparks.
 const Fireworks = (() => {
   const COLORS = ['#ff4d6d', '#ff9f1c', '#ffd23f', '#2ec4b6', '#3a86ff', '#b45cff'];
@@ -20,7 +20,7 @@ const Fireworks = (() => {
     ctx.scale(dpr, dpr);
     document.body.append(canvas);
 
-    const count = 9;
+    const count = 5;
     const last = length - RISE - GLOW;
     const reach = Math.min(W, H) * 0.42;
     const rockets = Array.from({ length: count }, (_, i) => {
