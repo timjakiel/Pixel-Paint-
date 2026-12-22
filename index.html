@@ -20,6 +20,7 @@
 <input type="file" id="file" accept="image/*">
 <input type="file" id="anyFile">
 <main id="welcome" hidden>
+  <button class="icon music" aria-label="Music"></button>
   <canvas id="hero" width="1280" height="1280" role="img" aria-label="A pixel sunset over the sea, half painted, half grey numbered squares"></canvas>
   <div class="intro">
     <div>
@@ -36,6 +37,7 @@
 <main id="gallery" hidden>
   <header>
     <h1 class="secret">Your pictures</h1>
+    <button class="icon music" aria-label="Music"></button>
     <label class="button go" for="file">New</label>
   </header>
   <section id="gifts"><h2>Gifts</h2><ul></ul></section>
@@ -102,7 +104,7 @@
   <header>
     <button id="leave" class="icon" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M15 4 7 12l8 8"/></svg></button>
     <div class="status"><strong id="progress"></strong><div class="track"><i id="meter"></i></div></div>
-    <button id="music" class="icon" aria-label="Music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5v5h3.6L11.5 19V5L6.6 9.500Z"/><path class="line when-on" d="M15 9.200a4 4 0 0 1 0 5.600M17.8 6.500a8 8 0 0 1 0 11"/><path class="line when-off" d="m15.5 9.5 5 5m0-5-5 5"/></svg></button>
+    <button id="music" class="icon music" aria-label="Music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5v5h3.6L11.5 19V5L6.6 9.500Z"/><path class="line when-on" d="M15 9.200a4 4 0 0 1 0 5.600M17.8 6.500a8 8 0 0 1 0 11"/><path class="line when-off" d="m15.5 9.5 5 5m0-5-5 5"/></svg></button>
     <button id="spot" class="icon" aria-label="Easy or hard to spot"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
     <button id="whole" class="icon" aria-label="Show the whole picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg></button>
   </header>

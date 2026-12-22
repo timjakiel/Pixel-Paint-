@@ -19,7 +19,7 @@ button,.button{font:inherit;font-weight:700;color:inherit;border:0;border-radius
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 
 /* Opening screen */
-#welcome{display:grid}
+#welcome{display:grid;position:relative}
 #hero{width:100%;height:min(100vw,56vh);object-fit:cover;object-position:50% 60%;display:block}
 .intro{padding:24px 20px 32px;max-width:520px;width:100%;margin:auto;display:grid;gap:18px}
 
@@ -129,7 +129,9 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:9px;bac
 #find svg,.icon svg{width:22px;height:22px;fill:currentColor}
 #find svg{margin-right:6px}
 .icon .line{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-#music[aria-pressed=true] .when-off,#music[aria-pressed=false] .when-on{display:none}
+.music[aria-pressed=true] .when-off,.music[aria-pressed=false] .when-on{display:none}
+#welcome .music{position:absolute;z-index:1;top:calc(12px + env(safe-area-inset-top));right:12px;width:48px;min-height:48px;padding:0}
+#gallery .music{flex:none;width:48px;min-height:48px;padding:0;margin-left:auto}
 #painter header .icon{width:44px;padding:0}
 #spotBox small{display:block;font-size:14px;font-weight:500}
 #spotBox button{min-height:64px;padding:10px 18px}

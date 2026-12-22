@@ -167,15 +167,13 @@ const Music = (() => {
   let ctx = null; // made only when music first plays, so a muted app stays out of the way
   let master = null;
   let write = null;
-  let wanted = false; // true while she is painting
   let timer = 0;
   let resting = 0;
 
-  const playing = () => on && wanted;
   const resume = () => { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); };
 
   function begin() {
-    if (!playing() || document.hidden) return;
+    if (!on || document.hidden) return;
     if (!ctx) {
       const Context = window.AudioContext ?? window.webkitAudioContext;
       if (!Context) return;
@@ -210,9 +208,6 @@ const Music = (() => {
     resting = setTimeout(() => ctx.suspend().catch(() => {}), FADE * 1000);
   }
 
-  const start = () => { wanted = true; begin(); };
-  const stop = () => { wanted = false; rest(); };
-
   function setOn(yes) {
     on = yes;
     try { localStorage.setItem(KEY, yes ? 'on' : 'off'); } catch { /* lasts until the app closes */ }
@@ -227,10 +222,13 @@ const Music = (() => {
     ctx.suspend().catch(() => {});
   });
   // Phones only allow sound after a touch, and a phone call can pause it, so any
-  // touch while painting gets it going again.
+  // touch gets it going. A touch on the speaker button is left to that button, so
+  // muting before the first note stays silent.
   for (const type of ['touchend', 'click']) {
-    document.addEventListener(type, () => { if (playing()) resume(); }, { capture: true, passive: true });
+    document.addEventListener(type, (e) => { if (on && !e.target.closest?.('.music')) resume(); }, { capture: true, passive: true });
   }
 
-  return { start, stop, setOn, isOn: () => on, compose, state: () => ctx?.state ?? 'none' };
+  begin(); // plays at once if the phone allows it, otherwise from the first touch
+
+  return { setOn, isOn: () => on, compose, state: () => ctx?.state ?? 'none' };
 })();

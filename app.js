@@ -12,7 +12,7 @@
       shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
-  const VERSION = '6.0'; // keep the same as in sw.js
+  const VERSION = '6.1'; // keep the same as in sw.js
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
 
   const $ = (id) => document.getElementById(id);
@@ -346,7 +346,6 @@
   function paintPicture(picture) {
     if (isDone(picture)) { finishPicture(picture); return; }
     show(null);
-    Music.start(); // carries on through the finish, until she goes back to the gallery
     Painter.open(picture, {
       stroke: (progress) => {
         saving = Store.saveProgress({ ...progress, updated: Date.now() }).catch(() => say(NOT_SAVING));
@@ -425,8 +424,13 @@
     return true;
   }
 
-  function showMusic() { $('music').setAttribute('aria-pressed', Music.isOn()); }
-  $('music').addEventListener('click', () => { Music.setOn(!Music.isOn()); showMusic(); });
+  // The speaker button is on several screens. They share one drawing and one setting.
+  const speakers = document.querySelectorAll('.music');
+  function showMusic() { for (const b of speakers) b.setAttribute('aria-pressed', Music.isOn()); }
+  for (const b of speakers) {
+    b.innerHTML = $('music').innerHTML;
+    b.addEventListener('click', () => { Music.setOn(!Music.isOn()); showMusic(); });
+  }
   showMusic();
 
   // ---------- Gallery ----------
@@ -467,7 +471,6 @@
   }
 
   async function openGallery() {
-    Music.stop();
     let pictures = [];
     try {
       pictures = await Store.list();
