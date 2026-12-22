@@ -7,6 +7,7 @@ const Painter = (() => {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   let job = null; // { id, puzzle, board, filled, left } for the picture being painted
+  let preview = null; // TEMPORARY: see Autofill below
   let color = 0;
   const SPOT = 'pixel-painter-spot';
   let easy = false; // hunting for the squares is half the fun, so hard is normal
@@ -54,7 +55,7 @@ const Painter = (() => {
     const { x, y, z } = cam;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
-    if (job.board.draw(ctx, { cam, W, H, dpr, moving: moving || Boolean(ping), now })) redraw();
+    if ((preview ?? job.board).draw(ctx, { cam, W, H, dpr, moving: moving || Boolean(ping), now })) redraw();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (ping) {
       const t = (now - (ping.start ??= now)) / 1400;
@@ -138,7 +139,7 @@ const Painter = (() => {
   // ---------- Filling ----------
   const toGrid = (p) => ({ x: (p.x - cam.x) / cam.z, y: (p.y - cam.y) / cam.z });
   const itemAt = (p) => { const g = toGrid(p); return job.board.at(g.x, g.y); };
-  const wanted = (i) => i >= 0 && !job.filled[i] && job.board.colorOf[i] === color;
+  const wanted = (i) => !preview && i >= 0 && !job.filled[i] && job.board.colorOf[i] === color;
 
   // Returns false once the color runs out, which ends the stroke.
   function fill(i, p) {
@@ -373,6 +374,20 @@ const Painter = (() => {
 
   $('find').addEventListener('click', hint);
 
+  // ---------- TEMPORARY: Autofill, for testing only ----------
+  // Shows the picture as if it were finished. It draws a separate board and never
+  // touches job.filled, so real painting can't change and nothing gets saved.
+  // To remove: delete this block, every line that mentions `preview`, and the
+  // autofill button in index.html, then take `hidden` off the Hint button.
+  function setPreview(on) {
+    preview = on ? Boards.make(job.puzzle, new Uint8Array(job.filled.length).fill(1)) : null;
+    preview?.refresh(color, easy);
+    ping = null;
+    $('autofill').textContent = on ? 'Undo' : 'Autofill';
+    redraw();
+  }
+  $('autofill').addEventListener('click', () => setPreview(!preview));
+
   // ---------- Easy or hard to spot ----------
   function setEasy(on) {
     easy = on;
@@ -426,6 +441,7 @@ const Painter = (() => {
     glide = null;
     color = left[progress.color] ? progress.color : Math.max(0, left.findIndex(Boolean));
     ping = null;
+    setPreview(false);
     buildBar();
     $('painter').hidden = false;
     W = 0;
