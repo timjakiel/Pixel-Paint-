@@ -32,7 +32,18 @@ const Hints = (() => {
     }
   }
 
+  // Returns how many were added.
+  async function add(more) {
+    try {
+      const { added, left: now } = await Store.addHints(more);
+      show(now);
+      return added;
+    } catch {
+      return 0;
+    }
+  }
+
   show(left);
   load();
-  return { use, earn, load, left: () => left };
+  return { use, earn, add, load, left: () => left };
 })();

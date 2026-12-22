@@ -17,6 +17,7 @@ Plain HTML, CSS and JavaScript, with nothing to install or build. GitHub Pages s
 | `hints.js` | The limited hints |
 | `music.js` | Quiet background music, made by the phone as it plays |
 | `finish.js` | The melt into the photo, and the note |
+| `ads.js` | The home video that earns hints. The video itself is never in this repo |
 | `gift.js` | The hidden gift maker. Tap the big heading five times quickly to open it |
 | `app.js` | The gallery, photo framing and moving between screens |
 | `sw.js` | Offline use. Change `VERSION` in it and in `app.js` with every update, or phones keep the old app |
