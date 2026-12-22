@@ -12,7 +12,7 @@
       shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
-  const VERSION = '6.5'; // keep the same as in sw.js
+  const VERSION = '6.6'; // keep the same as in sw.js
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
 
   const $ = (id) => document.getElementById(id);
@@ -351,10 +351,7 @@
         saving = Store.saveProgress({ ...progress, updated: Date.now() }).catch(() => say(NOT_SAVING));
       },
       leave: async () => { await saving; await openGallery(); },
-      noHints: () => {
-        if (Ads.offer()) return;
-        say(`No hints left. Finish a picture to earn ${Store.HINTS.each} more, or tap the eye to make them easier to spot.`);
-      },
+      noHints: () => say('No hints left for this picture. Tap the eye to make them easier to spot.'),
       done: async () => {
         await saving;
         finishPicture((await Store.list().catch(() => [])).find((p) => p.id === picture.id)
@@ -386,9 +383,6 @@
     Finish.open({
       art: canvas, artName: shapes ? 'Shapes' : 'Pixels', crisp: !shapes, photo, title: picture.title || 'You finished it!', note: picture.note ?? '', fresh: !picture.progress.revealed,
     });
-    const added = await Hints.earn(picture.id);
-    $('earned').hidden = !added;
-    $('earned').textContent = `You earned ${added} ${added === 1 ? 'hint' : 'hints'}. You have ${Hints.left()} now.`;
     if (!picture.progress.revealed) {
       Store.saveProgress({ ...picture.progress, revealed: true }).catch(() => {}); // worst case, it melts again
     }
@@ -534,14 +528,14 @@
     $('backupBox').showModal();
     try {
       // Built before the tap on Save, because Safari only shares straight after a tap.
-      const { count, videos, parts } = await Store.backup();
+      const { count, text } = await Store.backup();
       const d = new Date();
       const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0')).join('-');
-      backupFile = new File(parts, `dabble-backup-${day}.json`, { type: 'application/json' });
+      backupFile = new File([text], `dabble-backup-${day}.json`, { type: 'application/json' });
       $('backupText').textContent = framed
         ? "Backups work in the Home Screen app. This test page isn't allowed to save files."
         : count
-          ? `One file holds ${count === 1 ? 'your picture' : `all ${count} pictures`}, every painted square${videos ? ' and the ads' : ''}. Keep it somewhere safe, like iCloud Drive.`
+          ? `One file holds ${count === 1 ? 'your picture' : `all ${count} pictures`} and every painted square. Keep it somewhere safe, like iCloud Drive.`
           : 'Nothing to back up yet. If you have a backup file, restore it here.';
       $('saveBackup').disabled = framed || !count;
     } catch {
@@ -563,12 +557,10 @@
     $('backupBox').close();
     let text;
     try {
-      const { gift, total, added, videos } = await Store.openFile(file);
+      const { gift, total, added } = await Store.openFile(file);
       navigator.storage?.persist?.().catch(() => {});
-      Hints.load();
-      Ads.load();
-      text = !added && videos
-        ? `${videos === 1 ? 'Video added. It shows' : `${videos} videos added. They take turns`} when the hints run out.`
+      text = !total
+        ? "There are no pictures in that file. If it's an ad video, Dabble doesn't use those any more."
         : gift
         ? added ? `${added} ${added === 1 ? 'gift is' : 'gifts are'} waiting for you.` : 'You already have this gift. Your painting is safe.'
         : added

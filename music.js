@@ -169,18 +169,16 @@ const Music = (() => {
   let write = null;
   let timer = 0;
   let resting = 0;
-  let held = false; // true while a video plays
-
-  // Mix with whatever the phone is already playing instead of stopping it.
-  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* already the usual way */ }
 
   const resume = () => { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); };
 
   function begin() {
-    if (!on || held || document.hidden) return;
+    if (!on || document.hidden) return;
     if (!ctx) {
       const Context = window.AudioContext ?? window.webkitAudioContext;
       if (!Context) return;
+      // Mix with whatever the phone is already playing instead of stopping it.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* already the usual way */ }
       ctx = new Context();
       master = ctx.createGain();
       master.gain.value = 0;
@@ -210,18 +208,6 @@ const Music = (() => {
     resting = setTimeout(() => ctx.suspend().catch(() => {}), FADE * 1000);
   }
 
-  // Goes quiet at once for a video, and picks up again after it.
-  function hold(yes) {
-    held = yes;
-    if (!yes) { begin(); return; }
-    if (!ctx) return;
-    clearInterval(timer);
-    clearTimeout(resting);
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    resting = setTimeout(() => ctx.suspend().catch(() => {}), 250);
-  }
-
   function setOn(yes) {
     on = yes;
     try { localStorage.setItem(KEY, yes ? 'on' : 'off'); } catch { /* lasts until the app closes */ }
@@ -239,10 +225,10 @@ const Music = (() => {
   // touch gets it going. A touch on the speaker button is left to that button, so
   // muting before the first note stays silent.
   for (const type of ['touchend', 'click']) {
-    document.addEventListener(type, (e) => { if (on && !held && !e.target.closest?.('.music')) resume(); }, { capture: true, passive: true });
+    document.addEventListener(type, (e) => { if (on && !e.target.closest?.('.music')) resume(); }, { capture: true, passive: true });
   }
 
   begin(); // plays at once if the phone allows it, otherwise from the first touch
 
-  return { setOn, hold, isOn: () => on, compose, state: () => ctx?.state ?? 'none' };
+  return { setOn, isOn: () => on, compose, state: () => ctx?.state ?? 'none' };
 })();

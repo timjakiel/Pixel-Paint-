@@ -1,21 +1,22 @@
 // Keeps pictures on the phone in IndexedDB, the browser's built-in storage.
 //   pictures: the puzzle itself, written once
 //   photos:   the cropped photo, kept for the finish
-//   progress: which squares are painted, written after every stroke
+//   progress: which squares are painted and hints used, written after every change
 //   drafts:   pictures waiting in the gift maker
-//   extras:   the hint count
-//   videos:   home videos that earn hints. Ones still in the gift maker have 'draft:' ids
 const Store = (() => {
-  const STORES = ['pictures', 'photos', 'progress', 'drafts', 'extras', 'videos'];
-  const HINTS = { start: 3, each: 3, cap: 10, ad: 2 };
+  const STORES = ['pictures', 'photos', 'progress', 'drafts'];
+  const DROPPED = ['extras', 'videos']; // the shared hints and ads of versions 6.0 to 6.4
   let opening = null;
 
   function connect() {
     opening ??= new Promise((done, fail) => {
-      const ask = indexedDB.open('pixel-painter', 4);
+      const ask = indexedDB.open('pixel-painter', 5);
       ask.onupgradeneeded = () => {
         for (const name of STORES) {
           if (!ask.result.objectStoreNames.contains(name)) ask.result.createObjectStore(name, { keyPath: 'id' });
+        }
+        for (const name of DROPPED) {
+          if (ask.result.objectStoreNames.contains(name)) ask.result.deleteObjectStore(name);
         }
       };
       ask.onerror = () => fail(ask.error);
@@ -65,7 +66,8 @@ const Store = (() => {
       const filled = progress.filled.slice();
       old.filled.forEach((v, i) => { if (v) filled[i] = 1; });
       const newest = progress.updated >= old.updated ? progress : old;
-      all.put({ ...newest, filled, revealed: Boolean(old.revealed || progress.revealed), paid: Boolean(old.paid || progress.paid) });
+      const hintsUsed = Math.max(old.hintsUsed ?? 0, progress.hintsUsed ?? 0);
+      all.put({ ...newest, filled, hintsUsed, revealed: Boolean(old.revealed || progress.revealed) });
     };
   }
 
@@ -133,60 +135,6 @@ const Store = (() => {
 
   const photo = (id) => run('readonly', (_, photos) => photos.get(id));
 
-  // ---------- Hints ----------
-  // Reads the count, hands it to `change`, and saves what comes back.
-  function withHints(extras, change) {
-    const ask = extras.get('hints');
-    ask.onsuccess = () => {
-      const left = Math.min(HINTS.cap, Math.max(0, change(ask.result?.left ?? HINTS.start)));
-      extras.put({ id: 'hints', left });
-    };
-  }
-  const hints = async () => (await run('readonly', (_, __, ___, ____, extras) => extras.get('hints')))?.left ?? HINTS.start;
-  const useHint = () => run('readwrite', (_, __, ___, ____, extras) => withHints(extras, (n) => n - 1));
-
-  // Pays for a finished picture, once. Both changes are saved together, so
-  // closing the app halfway can't lose the hints or pay twice.
-  async function earnHints(id) {
-    const out = { added: 0 };
-    await run('readwrite', (_, __, all, ___, extras) => {
-      const ask = all.get(id);
-      ask.onsuccess = () => {
-        const progress = ask.result;
-        if (!progress || progress.paid || !progress.filled.every(Boolean)) return;
-        all.put({ ...progress, paid: true });
-        withHints(extras, (n) => {
-          out.added = Math.max(0, Math.min(HINTS.cap, n + HINTS.each) - n);
-          return n + out.added;
-        });
-      };
-    });
-    return { ...out, left: await hints() };
-  }
-
-  // Adds hints up to the cap. Returns how many fitted.
-  async function addHints(more) {
-    let added = 0;
-    await run('readwrite', (_, __, ___, ____, extras) => withHints(extras, (n) => {
-      added = Math.max(0, Math.min(HINTS.cap, n + more) - n);
-      return n + added;
-    }));
-    return { added, left: await hints() };
-  }
-
-  // ---------- Videos ----------
-  const DRAFT = 'draft:';
-  const onVideos = (mode, work) => run(mode, (_, __, ___, ____, _____, videos) => work(videos));
-  const isDraft = (id) => id.startsWith(DRAFT);
-  const videoIds = async () => (await onVideos('readonly', (v) => v.getAllKeys())).filter((id) => !isDraft(id));
-  const video = (id) => onVideos('readonly', (v) => v.get(id));
-  const videos = async () => (await onVideos('readonly', (v) => v.getAll()))
-    .map((v) => ({ ...v, draft: isDraft(v.id) }))
-    .sort((a, b) => a.created - b.created);
-  const saveVideoDraft = ({ type, bytes }) =>
-    onVideos('readwrite', (v) => { v.put({ id: DRAFT + crypto.randomUUID(), created: Date.now(), type, bytes }); });
-  const removeVideo = (id) => onVideos('readwrite', (v) => { v.delete(id); });
-
   // ---------- Gift maker drafts ----------
   const saveDraft = (draft) => run('readwrite', (_, __, ___, drafts) => { drafts.put(draft); });
   const removeDraft = (id) => run('readwrite', (_, __, ___, drafts) => { drafts.delete(id); });
@@ -238,48 +186,26 @@ const Store = (() => {
     };
   }
 
-  // Videos are big, so they ride behind the text as they are, and the file ends
-  // with a tag saying how long the text is. Files without videos are only text.
-  const TAG = 'DABBLE-VIDEOS:';
-  const TAIL = TAG.length + 12;
-
-  function pack(content, videos) {
-    if (!videos.length) return [JSON.stringify(content)];
-    const list = videos.map(({ id, created, type, bytes }) =>
-      ({ id: isDraft(id) ? id.slice(DRAFT.length) : id, created, type, size: bytes.byteLength }));
-    const text = new TextEncoder().encode(JSON.stringify({ ...content, videos: list }));
-    return [text, ...videos.map((v) => v.bytes), TAG + String(text.length).padStart(12, '0')];
-  }
-
-  async function unpack(file) {
-    const tail = await file.slice(-TAIL).text();
-    if (!tail.startsWith(TAG)) return { content: JSON.parse(await file.text()), videos: [] };
-    let at = Number(tail.slice(TAG.length));
-    const content = JSON.parse(await file.slice(0, at).text());
-    const videos = [];
-    for (const { id, created, type, size } of content.videos) {
-      const fine = typeof id === 'string' && id && !isDraft(id) && /^video\//.test(type) && Number.isInteger(size) && size > 0;
-      if (!fine) throw new Error('Damaged video');
-      videos.push({ id, created: Number(created) || 0, type, bytes: await file.slice(at, at += size).arrayBuffer() });
-    }
-    if (at + TAIL !== file.size) throw new Error('Damaged video');
-    return { content, videos };
-  }
-
-  // Gives back the parts of the file, for `new File(parts, ...)`.
-  function wrapGift(items, videos) {
+  function wrapGift(items) {
     const pictures = items.map(({ photo, title, ...d }, i) =>
       wrap({ ...d, gift: true, title: title.trim() || `Gift ${i + 1}`, note: d.note.trim() }, photo));
-    return pack({ kind: 'pixel-painter-gift', version: 1, pictures }, videos);
+    return JSON.stringify({ kind: 'pixel-painter-gift', version: 1, pictures });
   }
 
   async function backup() {
     const pictures = await list();
     const photos = new Map((await run('readonly', (_, p) => p.getAll())).map((p) => [p.id, p]));
     const out = pictures.map((p) => wrap(p, photos.get(p.id)));
-    const ads = (await videos()).filter((v) => !v.draft);
-    const parts = pack({ kind: 'pixel-painter-backup', version: 1, hints: await hints(), pictures: out }, ads);
-    return { count: out.length, videos: ads.length, parts };
+    const text = JSON.stringify({ kind: 'pixel-painter-backup', version: 1, pictures: out });
+    return { count: out.length, text };
+  }
+
+  // Files from 6.3 and 6.4 can carry videos behind the text, and end with a tag
+  // saying how long the text is. The videos are no longer used, so skip them.
+  const TAG = 'DABBLE-VIDEOS:';
+  async function readText(file) {
+    const tail = await file.slice(-(TAG.length + 12)).text();
+    return (tail.startsWith(TAG) ? file.slice(0, Number(tail.slice(TAG.length))) : file).text();
   }
 
   // Check everything before touching storage, so a bad file changes nothing.
@@ -305,25 +231,21 @@ const Store = (() => {
     return {
       picture: { ...p, ...words, puzzle: { ...puzzle, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
       photo: photo && { type: String(photo.type), bytes: toBytes(photo.bytes).buffer },
-      progress: { color: 0, spot: null, ...progress, id: p.id, updated: Number(progress?.updated) || 0, filled },
+      progress: { color: 0, spot: null, ...progress, hintsUsed: Math.max(0, Number(progress?.hintsUsed) || 0), id: p.id, updated: Number(progress?.updated) || 0, filled },
     };
   }
 
   // Opens a backup or a gift. Adds missing pictures, keeps all painting from
   // both copies, and deletes nothing.
   async function openFile(source) {
-    const { content: file, videos: ads } = await unpack(source);
+    const file = JSON.parse(await readText(source));
     const gift = file.kind === 'pixel-painter-gift';
     if (!(gift || file.kind === 'pixel-painter-backup') || file.version !== 1) throw new Error('Not our file');
     const items = file.pictures.map(readPicture);
     // The first gift goes at the top of the gallery.
     if (gift) items.forEach((it, i) => { it.progress.updated = Date.now() - i; });
     const have = new Set((await list()).map((p) => p.id));
-    const haveAds = new Set(await videoIds());
-    await run('readwrite', (pictures, photos, all, _, extras, videoStore) => {
-      ads.forEach((v) => videoStore.put(v));
-      // Keep whichever hint count is higher, so restoring never costs her any.
-      if (!gift && Number.isInteger(file.hints)) withHints(extras, (n) => Math.max(n, file.hints));
+    await run('readwrite', (pictures, photos, all) => {
       for (const { picture, photo, progress } of items) {
         if (have.has(picture.id)) {
           if (gift) { // opened again, perhaps with a corrected note
@@ -337,13 +259,8 @@ const Store = (() => {
         }
       }
     });
-    return {
-      gift,
-      total: items.length,
-      added: items.filter((i) => !have.has(i.picture.id)).length,
-      videos: ads.filter((v) => !haveAds.has(v.id)).length,
-    };
+    return { gift, total: items.length, added: items.filter((i) => !have.has(i.picture.id)).length };
   }
 
-  return { add, saveProgress, remove, list, photo, saveDraft, removeDraft, drafts, HINTS, hints, useHint, earnHints, addHints, videoIds, video, videos, saveVideoDraft, removeVideo, wrapGift, backup, openFile };
+  return { add, saveProgress, remove, list, photo, saveDraft, removeDraft, drafts, wrapGift, backup, openFile };
 })();

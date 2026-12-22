@@ -6,7 +6,8 @@ const Painter = (() => {
   const ctx = view.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  let job = null; // { id, puzzle, board, filled, left } for the picture being painted
+  const HINTS = 10; // for each picture
+  let job = null; // { id, puzzle, board, filled, left, hintsUsed } for the picture being painted
   let color = 0;
   const SPOT = 'pixel-painter-spot';
   let easy = false; // hunting for the squares is half the fun, so hard is normal
@@ -348,6 +349,13 @@ const Painter = (() => {
     showAll();
   }
 
+  function showHints() {
+    const left = Math.max(0, HINTS - job.hintsUsed);
+    $('hintCount').textContent = left;
+    $('find').classList.toggle('empty', !left);
+    $('find').setAttribute('aria-label', `Hint, ${left} left`);
+  }
+
   // Nearest unfilled square or shape of this color that hasn't been visited yet.
   function hint() {
     if (!job.left[color]) { nextColor(); return; }
@@ -369,13 +377,16 @@ const Painter = (() => {
       flyTo(spot.x, spot.y, Math.max(cam.z, Math.min(board.closest, board.findZoom(ping.i))));
       return;
     }
-    if (!Hints.use()) { onNoHints(); return; }
+    if (job.hintsUsed >= HINTS) { onNoHints(); return; }
+    job.hintsUsed++;
+    showHints();
     let i = search();
     if (i < 0) { seen.clear(); i = search(); }
     board.group(i).forEach((k) => seen.add(k));
     ping = { i };
     const spot = board.place(i);
     flyTo(spot.x, spot.y, Math.max(cam.z, Math.min(board.closest, board.findZoom(i))));
+    save(true);
   }
 
   $('find').addEventListener('click', hint);
@@ -410,6 +421,7 @@ const Painter = (() => {
       id: job.id,
       filled: job.filled.slice(),
       color,
+      hintsUsed: job.hintsUsed,
       spot: { x: (W / 2 - cam.x) / cam.z, y: (H / 2 - cam.y) / cam.z, z: cam.z },
     });
     // Give the whole picture a moment on screen before the finish starts.
@@ -429,7 +441,8 @@ const Painter = (() => {
     const board = Boards.make(puzzle, filled);
     const left = puzzle.palette.map((p) => p.count);
     filled.forEach((v, i) => { if (v) left[board.colorOf[i]]--; });
-    job = { id, puzzle, board, filled, left };
+    job = { id, puzzle, board, filled, left, hintsUsed: progress.hintsUsed ?? 0 };
+    showHints();
     unsaved = false;
     glide = null;
     color = left[progress.color] ? progress.color : Math.max(0, left.findIndex(Boolean));

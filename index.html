@@ -19,7 +19,6 @@
 <button id="update" class="go" hidden>New version ready. Tap to update.</button>
 <input type="file" id="file" accept="image/*">
 <input type="file" id="anyFile">
-<input type="file" id="videoFile" accept="video/*">
 <main id="welcome" hidden>
   <button class="icon music" aria-label="Music"></button>
   <canvas id="hero" width="1280" height="1280" role="img" aria-label="A pixel sunset over the sea, half painted, half grey numbered squares"></canvas>
@@ -122,7 +121,6 @@
   <div class="after">
     <h1 id="finishTitle"></h1>
     <p id="finishNote"></p>
-    <p id="earned" class="soft" hidden></p>
     <div class="tabs" id="looks">
       <button id="seePhoto">Photo</button>
       <button id="seeArt">Pixels</button>
@@ -137,14 +135,8 @@
   <p id="giftCount" class="soft" role="status"></p>
   <ul id="drafts"></ul>
   <label class="button" for="file">Add a photo</label>
-  <section id="adSection">
-    <h2>Ads for hints</h2>
-    <p class="soft">A short video that plays when the hints run out. Watching to the end earns 2 more.</p>
-    <ul id="adList"></ul>
-    <label class="button" for="videoFile">Add a video</label>
-  </section>
   <button class="go" id="saveGift">Save gift file</button>
-  <p class="soft">The file holds the photos, videos and notes, so send it only to someone you trust, and never put it on the website.</p>
+  <p class="soft">The file holds the photos and notes, so send it only to someone you trust, and never put it on the website.</p>
 </main>
 
 <dialog id="deleteBox" aria-labelledby="deleteTitle">
@@ -162,24 +154,6 @@
   <button class="close">Close</button>
 </dialog>
 
-<dialog id="adBox" aria-labelledby="adTitle">
-  <h2 id="adTitle">Out of hints</h2>
-  <p id="adText" class="soft"></p>
-  <button class="go" id="watchAd">Watch the ad</button>
-  <button class="close">Not now</button>
-</dialog>
-
-<dialog id="adView" aria-label="Ad">
-  <video id="adVideo" playsinline disablepictureinpicture disableremoteplayback preload="auto"></video>
-  <p id="adLeft"></p>
-  <button id="adSkip" class="close">Skip, no hints</button>
-  <button id="adPlay" class="go" hidden>Keep watching</button>
-  <div id="adDone" hidden>
-    <h2 id="adEarned" role="status"></h2>
-    <button class="go close">Back to painting</button>
-  </div>
-</dialog>
-
 <dialog id="backupBox" aria-labelledby="backupTitle">
   <h2 id="backupTitle">Back up everything</h2>
   <p id="backupText" class="soft" role="status"></p>
@@ -193,9 +167,7 @@
 <script src="puzzle.js"></script>
 <script src="store.js"></script>
 <script src="boards.js"></script>
-<script src="hints.js"></script>
 <script src="music.js"></script>
-<script src="ads.js"></script>
 <script src="painter.js"></script>
 <script src="fireworks.js"></script>
 <script src="finish.js"></script>
