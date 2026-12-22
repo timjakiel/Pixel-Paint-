@@ -1,83 +1,27 @@
-// The painting screen: a numbered grey picture that gets filled in by touch.
+// The painting screen: fingers, zoom, the color bar, "Find one" and saving.
+// boards.js draws the picture and knows where its squares or shapes are.
 const Painter = (() => {
   const $ = (id) => document.getElementById(id);
-  const READABLE = 16; // squares smaller than this (in screen points) hide numbers and can't be painted
-  const COMFY = 32; // square size used when jumping in close
-  const BIGGEST = 64;
-  const INK = '#111';
-
   const view = $('board');
   const ctx = view.getContext('2d');
-  const base = document.createElement('canvas'); // the picture, one pixel per square
-  const baseCtx = base.getContext('2d');
-  const tiles = document.createElement('canvas'); // every number, drawn once and reused
-  let TILE = 0; // size of one number tile, in real pixels
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  let job = null; // { puzzle, filled, left } for the picture being painted
+  let job = null; // { id, puzzle, board, filled, left } for the picture being painted
   let color = 0;
   let onLeave = () => {};
   let onStroke = () => {};
   let onDone = () => {};
   let unsaved = false;
   const cam = { x: 0, y: 0, z: 1 }; // top-left corner and square size, in screen points
+  let moving = false; // lets a busy picture draw the quick way
+  let settle = 0;
   let W = 0;
   let H = 0;
   let glide = null; // running camera movement
-  let ping = null; // square circled by "Find one"
-  let seen = new Set(); // squares "Find one" already visited
+  let ping = null; // square or shape circled by "Find one"
+  let seen = new Set(); // what "Find one" already visited
 
-  // ---------- Picture ----------
-  // Yellow stands out from grey, unless the paint itself is yellowish.
-  function highlight() {
-    const [r, g, b] = job.puzzle.palette[color].rgb;
-    return r > 170 && g > 130 && b < 150 ? [98, 214, 255] : [255, 214, 64];
-  }
-
-  function shade(i, glow) {
-    const c = job.puzzle.cells[i];
-    const { rgb } = job.puzzle.palette[c];
-    if (job.filled[i]) return rgb;
-    if (c === color) return glow;
-    const v = Converter.grey(rgb);
-    return [v, v, v];
-  }
-
-  function repaintBase() {
-    const { n } = job.puzzle;
-    const img = baseCtx.createImageData(n, n);
-    const glow = highlight();
-    for (let i = 0; i < n * n; i++) {
-      img.data.set(shade(i, glow), i * 4);
-      img.data[i * 4 + 3] = 255;
-    }
-    baseCtx.putImageData(img, 0, 0);
-  }
-
-  // Keep the tiles close to their size on screen; shrinking big ones is slow.
-  function makeTiles(want) {
-    const step = [32, 48, 64, 96, 144, 192].find((t) => t >= want * 0.95) ?? 192;
-    if (step === TILE) return;
-    TILE = step;
-    const count = job.puzzle.palette.length;
-    const line = Math.max(1, Math.round(TILE / 32));
-    tiles.width = TILE * 8;
-    tiles.height = TILE * Math.ceil(count / 8);
-    const t = tiles.getContext('2d');
-    t.textAlign = 'center';
-    t.textBaseline = 'middle';
-    t.font = `600 ${TILE * 0.5}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
-    for (let c = 0; c < count; c++) {
-      const x = (c % 8) * TILE;
-      const y = Math.floor(c / 8) * TILE;
-      t.fillStyle = 'rgba(0,0,0,.22)';
-      t.fillRect(x + TILE - line, y, line, TILE);
-      t.fillRect(x, y + TILE - line, TILE, line);
-      t.fillStyle = INK;
-      t.fillText(c + 1, x + TILE / 2, y + TILE * 0.53);
-    }
-  }
-
+  // ---------- Drawing ----------
   let queued = false;
   function redraw() {
     if (queued) return;
@@ -88,44 +32,35 @@ const Painter = (() => {
     });
   }
 
+  function moved() {
+    moving = true;
+    clearTimeout(settle);
+    settle = setTimeout(() => { moving = false; redraw(); }, 120);
+    redraw();
+  }
+
   function draw(now) {
     if (glide) {
       const t = Math.min(1, (now - (glide.start ??= now)) / glide.time);
       glide.step(t);
       if (t >= 1) glide = null;
       clampCam();
-      redraw();
+      moved();
     }
     const dpr = view.width / W;
-    const { n, cells } = job.puzzle;
     const { x, y, z } = cam;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
+    if (job.board.draw(ctx, { cam, W, H, dpr, moving: moving || Boolean(ping), now })) redraw();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(base, x, y, n * z, n * z);
-    if (z >= READABLE) {
-      makeTiles(z * dpr);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'low';
-      const x1 = Math.min(n, Math.ceil((W - x) / z));
-      const y1 = Math.min(n, Math.ceil((H - y) / z));
-      for (let r = Math.max(0, Math.floor(-y / z)); r < y1; r++) {
-        for (let c = Math.max(0, Math.floor(-x / z)); c < x1; c++) {
-          const i = r * n + c;
-          if (job.filled[i]) continue;
-          const p = cells[i];
-          ctx.drawImage(tiles, (p % 8) * TILE, (p >> 3) * TILE, TILE, TILE, x + c * z, y + r * z, z, z);
-        }
-      }
-    }
     if (ping) {
       const t = (now - (ping.start ??= now)) / 1400;
       if (t >= 1) ping = null;
       else {
-        const px = x + ((ping.i % n) + 0.5) * z;
-        const py = y + (Math.floor(ping.i / n) + 0.5) * z;
-        const r = z * (0.8 + (calm.matches ? 0 : 0.35 * Math.abs(Math.sin(t * 9))));
+        const spot = job.board.place(ping.i);
+        const px = x + spot.x * z;
+        const py = y + spot.y * z;
+        const r = Math.max(18, spot.r * z * 1.3) * (1 + (calm.matches ? 0 : 0.35 * Math.abs(Math.sin(t * 9))));
         for (const [w, s] of [[7, '#fff'], [4, '#d43d4c']]) {
           ctx.lineWidth = w;
           ctx.strokeStyle = s;
@@ -133,8 +68,8 @@ const Painter = (() => {
           ctx.arc(px, py, r, 0, 7);
           ctx.stroke();
         }
-        redraw();
       }
+      redraw(); // once more after it ends, to clear it
     }
   }
 
@@ -142,7 +77,7 @@ const Painter = (() => {
   const fitSize = () => Math.min((W - 16) / job.puzzle.n, (H - 16) / job.puzzle.n);
 
   function clampCam() {
-    cam.z = Math.min(BIGGEST, Math.max(fitSize(), cam.z));
+    cam.z = Math.min(job.board.closest, Math.max(fitSize(), cam.z));
     const side = job.puzzle.n * cam.z;
     const hold = (v, room) => {
       if (side <= room) return (room - side) / 2;
@@ -154,12 +89,12 @@ const Painter = (() => {
   }
 
   function zoomAt(px, py, z) {
-    z = Math.min(BIGGEST, Math.max(fitSize(), z));
+    z = Math.min(job.board.closest, Math.max(fitSize(), z));
     cam.x = px - ((px - cam.x) * z) / cam.z;
     cam.y = py - ((py - cam.y) * z) / cam.z;
     cam.z = z;
     clampCam();
-    redraw();
+    moved();
   }
 
   // Move so that grid point (gx, gy) sits in the middle at the given zoom.
@@ -197,24 +132,18 @@ const Painter = (() => {
     redraw();
   }
 
-  // ---------- Filling squares ----------
-  function cellAt(px, py) {
-    const { n } = job.puzzle;
-    const c = Math.floor((px - cam.x) / cam.z);
-    const r = Math.floor((py - cam.y) / cam.z);
-    return c < 0 || r < 0 || c >= n || r >= n ? -1 : r * n + c;
-  }
-  const wanted = (i) => i >= 0 && !job.filled[i] && job.puzzle.cells[i] === color;
+  // ---------- Filling ----------
+  const toGrid = (p) => ({ x: (p.x - cam.x) / cam.z, y: (p.y - cam.y) / cam.z });
+  const itemAt = (p) => { const g = toGrid(p); return job.board.at(g.x, g.y); };
+  const wanted = (i) => i >= 0 && !job.filled[i] && job.board.colorOf[i] === color;
 
   // Returns false once the color runs out, which ends the stroke.
-  function fill(i) {
+  function fill(i, p) {
     if (!wanted(i)) return true;
     job.filled[i] = 1;
     job.left[color]--;
     unsaved = true;
-    const { n, palette } = job.puzzle;
-    baseCtx.fillStyle = `rgb(${palette[color].rgb.join(',')})`;
-    baseCtx.fillRect(i % n, Math.floor(i / n), 1, 1);
+    job.board.filled(i, p && toGrid(p));
     if (ping?.i === i) ping = null;
     updateCounts();
     redraw();
@@ -228,34 +157,15 @@ const Painter = (() => {
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (cam.z / 8)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
-      if (!fill(cellAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))) return false;
+      if (!fill(itemAt({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }))) return false;
     }
     return true;
   }
 
-  // A tap that lands just beside a matching square still counts.
-  function nearMiss(p) {
-    let best = -1;
-    let bestD = 12;
-    const { n } = job.puzzle;
-    const c0 = Math.floor((p.x - cam.x) / cam.z);
-    const r0 = Math.floor((p.y - cam.y) / cam.z);
-    for (let r = r0 - 1; r <= r0 + 1; r++) {
-      for (let c = c0 - 1; c <= c0 + 1; c++) {
-        if (c < 0 || r < 0 || c >= n || r >= n || !wanted(r * n + c)) continue;
-        const left = cam.x + c * cam.z;
-        const top = cam.y + r * cam.z;
-        const d = Math.hypot(
-          Math.max(left - p.x, 0, p.x - left - cam.z), Math.max(top - p.y, 0, p.y - top - cam.z));
-        if (d < bestD) { bestD = d; best = r * n + c; }
-      }
-    }
-    return best;
-  }
-
   // ---------- Fingers ----------
-  // One finger on a matching square paints straight away. One finger anywhere
-  // else moves the picture. Two fingers always move and zoom.
+  // On squares, one finger on a matching square paints straight away and one
+  // finger anywhere else moves the picture. On shapes, a tap fills and a drag
+  // moves. Two fingers always move and zoom.
   const fingers = new Map();
   let mode = 'none'; // none, paint, maybe (could be a tap), move, pinch
   let start = null;
@@ -279,8 +189,8 @@ const Painter = (() => {
     if (fingers.size === 2) { mode = 'pinch'; return; }
     start = p;
     speed = { x: 0, y: 0, t: e.timeStamp };
-    const i = cellAt(p.x, p.y);
-    if (cam.z >= READABLE && wanted(i)) mode = fill(i) ? 'paint' : 'done';
+    const i = itemAt(p);
+    if (job.board.drags && !job.board.tooFar(cam.z) && wanted(i)) mode = fill(i) ? 'paint' : 'done';
     else mode = 'maybe';
   });
 
@@ -315,7 +225,7 @@ const Painter = (() => {
       cam.x += p.x - was.x;
       cam.y += p.y - was.y;
       clampCam();
-      redraw();
+      moved();
     }
   });
 
@@ -331,11 +241,15 @@ const Painter = (() => {
   view.addEventListener('pointercancel', (e) => lift(e, true));
 
   function tap(p) {
-    if (cam.z < READABLE) {
-      const { n } = job.puzzle;
-      const g = (v) => Math.min(n, Math.max(0, v));
-      flyTo(g((p.x - cam.x) / cam.z), g((p.y - cam.y) / cam.z), COMFY);
-    } else fill(nearMiss(p));
+    const { board, puzzle: { n } } = job;
+    const g = toGrid(p);
+    if (board.tooFar(cam.z)) {
+      const keep = (v) => Math.min(n, Math.max(0, v));
+      flyTo(keep(g.x), keep(g.y), board.comfy);
+      return;
+    }
+    const i = itemAt(p);
+    fill(wanted(i) ? i : board.near(g.x, g.y, cam.z, wanted), p);
   }
 
   // Let a flicked picture slide to a stop.
@@ -390,7 +304,7 @@ const Painter = (() => {
     count.textContent = left ? left.toLocaleString() : 'Done';
     b.classList.toggle('done', !left);
     b.setAttribute('aria-pressed', c === color);
-    b.setAttribute('aria-label', `Color ${c + 1}, ${left ? `${left} squares left` : 'done'}`);
+    b.setAttribute('aria-label', `Color ${c + 1}, ${left ? `${left} ${job.board.noun} left` : 'done'}`);
   }
 
   function updateCounts() {
@@ -410,7 +324,7 @@ const Painter = (() => {
     ping = null;
     updateChip(old);
     updateCounts();
-    repaintBase();
+    job.board.refresh(color);
     redraw();
     const bar = $('bar');
     const chip = chips[c].b;
@@ -430,32 +344,28 @@ const Painter = (() => {
     showAll();
   }
 
-  // Nearest unfilled square of this color that hasn't been visited yet.
+  // Nearest unfilled square or shape of this color that hasn't been visited yet.
   function findOne() {
     if (!job.left[color]) { nextColor(); return; }
-    const { n } = job.puzzle;
-    const gx = (W / 2 - cam.x) / cam.z - 0.5;
-    const gy = (H / 2 - cam.y) / cam.z - 0.5;
+    const { board } = job;
+    const mid = toGrid({ x: W / 2, y: H / 2 });
     const search = () => {
       let best = -1;
-      let bestD = Infinity;
-      for (let i = 0; i < n * n; i++) {
+      let least = Infinity;
+      for (let i = 0; i < job.filled.length; i++) {
         if (!wanted(i) || seen.has(i)) continue;
-        const d = Math.hypot((i % n) - gx, Math.floor(i / n) - gy);
-        if (d < bestD) { bestD = d; best = i; }
+        const spot = board.place(i);
+        const d = Math.hypot(spot.x - mid.x, spot.y - mid.y);
+        if (d < least) { least = d; best = i; }
       }
       return best;
     };
     let i = search();
     if (i < 0) { seen.clear(); i = search(); }
-    // Count its close neighbors as visited too, so the next press goes somewhere new.
-    const cx = i % n;
-    const cy = Math.floor(i / n);
-    for (let r = Math.max(0, cy - 4); r <= Math.min(n - 1, cy + 4); r++) {
-      for (let c = Math.max(0, cx - 4); c <= Math.min(n - 1, cx + 4); c++) seen.add(r * n + c);
-    }
+    board.group(i).forEach((k) => seen.add(k));
     ping = { i };
-    flyTo(cx + 0.5, cy + 0.5, Math.max(cam.z, COMFY));
+    const spot = board.place(i);
+    flyTo(spot.x, spot.y, Math.max(cam.z, Math.min(board.closest, board.findZoom(i))));
   }
 
   $('find').addEventListener('click', findOne);
@@ -488,14 +398,14 @@ const Painter = (() => {
     onStroke = stroke;
     onLeave = leave;
     const filled = progress.filled.slice();
+    const board = Boards.make(puzzle, filled);
     const left = puzzle.palette.map((p) => p.count);
-    filled.forEach((v, i) => { if (v) left[puzzle.cells[i]]--; });
-    job = { id, puzzle, filled, left };
+    filled.forEach((v, i) => { if (v) left[board.colorOf[i]]--; });
+    job = { id, puzzle, board, filled, left };
     unsaved = false;
     glide = null;
     color = left[progress.color] ? progress.color : Math.max(0, left.findIndex(Boolean));
-    base.width = base.height = puzzle.n;
-    TILE = 0; // redraw the numbers for this palette
+    ping = null;
     buildBar();
     $('painter').hidden = false;
     W = 0;

@@ -23,6 +23,8 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px;pointer-events
 #hero{width:100%;height:min(100vw,56vh);object-fit:cover;object-position:50% 60%;display:block}
 .intro{padding:24px 20px 32px;max-width:520px;width:100%;margin:auto;display:grid;gap:18px}
 
+#busy{position:absolute;inset:auto 0 14px;margin:auto;width:max-content;background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:12px;font-weight:700}
+
 /* Gallery */
 h2{font-size:20px;line-height:1.2;margin:0 0 10px}
 #install{background:var(--go);color:var(--go-ink);padding:calc(12px + env(safe-area-inset-top)) 20px 12px}

@@ -1,10 +1,15 @@
 {
   // Add or change sizes here; the rest of the page follows this list.
+  // minArea, thin and passes say how small, how narrow and how smoothed shapes get.
   const SIZES = [
-    { id: 'easy', name: 'Easy', grid: 48, colors: 16 },
-    { id: 'medium', name: 'Medium', grid: 64, colors: 24 },
-    { id: 'hard', name: 'Hard', grid: 96, colors: 32 },
-    { id: 'huge', name: 'Huge', grid: 128, colors: 40 },
+    { id: 'easy', name: 'Easy', grid: 48, pixels: { colors: 16 },
+      shapes: { colors: 16, hint: 'Chunky', minArea: 260, thin: 3, passes: 5 } },
+    { id: 'medium', name: 'Medium', grid: 64, pixels: { colors: 24 },
+      shapes: { colors: 24, hint: 'Bigger', minArea: 120, thin: 2.6, passes: 4 } },
+    { id: 'hard', name: 'Hard', grid: 96, pixels: { colors: 32 },
+      shapes: { colors: 36, hint: 'Smaller', minArea: 36, thin: 2, passes: 2 } },
+    { id: 'huge', name: 'Huge', grid: 128, pixels: { colors: 40 },
+      shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
@@ -18,10 +23,12 @@
   let crop = null; // { x, y, size } in photo pixels
   let sampled = null; // averaged squares; null when the crop or size changed
   let size = SIZES.find((s) => s.id === START_SIZE);
-  let tab = 'frame';
+  let tab = 'frame'; // frame, pixels or shapes
+  let style = 'pixels'; // the style last looked at
   let forGift = false; // the photo being framed goes into the gift maker
   let latest = null; // the puzzle now in the preview
-  const chosenColors = Object.fromEntries(SIZES.map((s) => [s.id, s.colors]));
+  const chosenColors = Object.fromEntries(['pixels', 'shapes'].map((k) =>
+    [k, Object.fromEntries(SIZES.map((s) => [s.id, s[k].colors]))]));
 
   // ---------- Loading a photo ----------
   let loadId = 0;
@@ -55,7 +62,10 @@
     }
   });
 
+  let photoId = 0;
   function openPhoto(canvas) {
+    photoId++;
+    stopShapes();
     levels = Converter.makeLevels(canvas);
     const s = Math.min(canvas.width, canvas.height);
     crop = { x: (canvas.width - s) / 2, y: (canvas.height - s) / 2, size: s };
@@ -79,6 +89,8 @@
   }
 
   function draw() {
+    showNumbers();
+    if (tab === 'shapes') { shapesSoon(); return; }
     if (tab === 'frame') {
       const c = $('crop');
       const side = Math.round(c.clientWidth * Math.min(3, devicePixelRatio || 1));
@@ -86,38 +98,59 @@
       Converter.drawCrop(c.getContext('2d'), levels, crop, c.width);
     }
     sampled ||= Converter.sample(levels, crop, size.grid);
-    const puzzle = Converter.pixelate(sampled, {
-      colors: +$('colors').value,
-      brightness: +$('brightness').value,
-      contrast: +$('contrast').value,
-    });
+    const puzzle = Converter.pixelate(sampled, settings());
     latest = puzzle;
-    paint(tab === 'frame' ? $('mini') : $('pixels'), puzzle);
+    Puzzle.thumbnail(tab === 'frame' ? $('mini') : $('pixels'), puzzle);
     if (tab === 'pixels') describe(puzzle);
   }
 
-  function paint(canvas, { n, cells, palette }) {
-    if (canvas.width !== n) canvas.width = canvas.height = n;
-    const g = canvas.getContext('2d');
-    const img = g.createImageData(n, n);
-    cells.forEach((c, i) => {
-      img.data.set(palette[c].rgb, i * 4);
-      img.data[i * 4 + 3] = 255;
-    });
-    g.putImageData(img, 0, 0);
+  const settings = () => ({
+    colors: +$('colors').value,
+    brightness: +$('brightness').value,
+    contrast: +$('contrast').value,
+  });
+
+  // Making shapes takes a moment, so wait until the sliders rest.
+  let shapesFor = ''; // the settings behind the shapes on screen
+  let shapesTimer = 0;
+  function shapesSoon() {
+    const want = JSON.stringify([photoId, crop, size.id, settings()]);
+    if (want === shapesFor) return;
+    shapesFor = want;
+    clearTimeout(shapesTimer);
+    $('busy').hidden = false;
+    $('start').disabled = true;
+    shapesTimer = setTimeout(() => {
+      latest = Shapes.make(levels, crop, { ...size.shapes, ...settings() });
+      Puzzle.finished($('shapes'), latest, 1080);
+      describe(latest);
+      $('busy').hidden = true;
+      $('start').disabled = false;
+    }, 180);
+  }
+  function stopShapes() {
+    clearTimeout(shapesTimer);
+    shapesFor = '';
+    $('busy').hidden = true;
+    $('start').disabled = false;
   }
 
-  function describe({ n, palette }) {
-    const asked = +$('colors').value;
+  function showNumbers() {
     const signed = (v) => (v > 0 ? `+${v}` : `${v}`.replace('-', '\u2212'));
-    $('colorsOut').textContent = asked;
+    $('colorsOut').textContent = $('colors').value;
     $('brightnessOut').textContent = signed(+$('brightness').value);
     $('contrastOut').textContent = signed(+$('contrast').value);
-    $('summary').textContent = `${(n * n).toLocaleString()} squares, ${palette.length} colors`;
+  }
+
+  function describe({ palette }) {
+    const asked = +$('colors').value;
+    const items = palette.reduce((t, p) => t + p.count, 0);
+    const noun = tab === 'shapes' ? 'shapes' : 'squares';
+    $('summary').textContent = `${items.toLocaleString()} ${noun}, ${palette.length} colors`;
     const gone = asked - palette.length;
     $('merged').textContent = gone > 0
       ? `You asked for ${asked}. ${gone} looked too much like the others, so ${gone === 1 ? 'it was' : 'they were'} merged.${gone > 5 ? ' More brightness or contrast can bring some back.' : ''}`
-      : 'Each color shows how many squares it covers.';
+      : `Each color shows how many ${noun} it covers.`;
     $('palette').replaceChildren(...palette.map((p, i) => {
       const li = document.createElement('li');
       const b = document.createElement('b');
@@ -200,14 +233,25 @@
     tab = name;
     const framing = name === 'frame';
     $('tabFrame').setAttribute('aria-pressed', framing);
-    $('tabPixels').setAttribute('aria-pressed', !framing);
+    $('tabPixels').setAttribute('aria-pressed', name === 'pixels');
+    $('tabShapes').setAttribute('aria-pressed', name === 'shapes');
     $('crop').hidden = $('framePanel').hidden = !framing;
-    $('pixels').hidden = $('pixelPanel').hidden = framing;
+    $('pixelPanel').hidden = framing;
+    $('pixels').hidden = name !== 'pixels';
+    $('shapes').hidden = name !== 'shapes';
+    stopShapes();
+    if (!framing) {
+      style = name;
+      $('colors').value = chosenColors[style][size.id];
+      for (const s of SIZES) $(`hint-${s.id}`).textContent = style === 'shapes' ? s.shapes.hint : `${s.grid} × ${s.grid}`;
+    }
     redraw();
   }
   $('tabFrame').addEventListener('click', () => showTab('frame'));
   $('tabPixels').addEventListener('click', () => showTab('pixels'));
+  $('tabShapes').addEventListener('click', () => showTab('shapes'));
   $('next').addEventListener('click', () => { showTab('pixels'); scrollTo(0, 0); });
+  $('nextShapes').addEventListener('click', () => { showTab('shapes'); scrollTo(0, 0); });
 
   for (const s of SIZES) {
     const label = document.createElement('label');
@@ -215,27 +259,27 @@
     Object.assign(input, { type: 'radio', name: 'size', id: `size-${s.id}`, checked: s === size });
     const face = document.createElement('span');
     const small = document.createElement('small');
-    small.textContent = `${s.grid} × ${s.grid}`;
+    small.id = `hint-${s.id}`;
     face.append(s.name, small);
     label.append(input, face);
     $('sizes').append(label);
     input.addEventListener('change', () => {
       size = s;
       sampled = null;
-      $('colors').value = chosenColors[s.id];
+      $('colors').value = chosenColors[style][s.id];
       redraw();
     });
   }
-  $('colors').value = size.colors;
+  $('colors').value = chosenColors[style][size.id];
   $('colors').addEventListener('input', () => {
-    chosenColors[size.id] = +$('colors').value;
+    chosenColors[style][size.id] = +$('colors').value;
     redraw();
   });
   $('brightness').addEventListener('input', redraw);
   $('contrast').addEventListener('input', redraw);
   $('reset').addEventListener('click', () => {
     $('brightness').value = $('contrast').value = 0;
-    $('colors').value = chosenColors[size.id] = size.colors;
+    $('colors').value = chosenColors[style][size.id] = size[style].colors;
     redraw();
   });
   addEventListener('resize', redraw);
@@ -272,7 +316,7 @@
   $('start').addEventListener('click', async () => {
     if ($('start').disabled) return;
     $('start').disabled = true;
-    draw(); // make sure the puzzle matches the sliders exactly
+    if (tab === 'pixels') draw(); // make sure the puzzle matches the sliders exactly
     try {
       if (forGift) {
         await GiftMaker.add({ size: size.id, puzzle: latest, photo: await cropToJpeg() });
@@ -281,7 +325,7 @@
       }
       const id = crypto.randomUUID();
       const picture = { id, created: Date.now(), size: size.id, puzzle: latest };
-      const progress = { id, filled: new Uint8Array(latest.n ** 2), color: 0, spot: null, updated: Date.now() };
+      const progress = { id, filled: new Uint8Array(Puzzle.itemColors(latest).length), color: 0, spot: null, updated: Date.now() };
       await Store.add(picture, await cropToJpeg(), progress);
       navigator.storage?.persist?.().catch(() => {}); // ask the phone to keep it for good
       levels = null; // free the memory held by the full photo
@@ -316,7 +360,9 @@
 
   async function finishPicture(picture) {
     const canvas = document.createElement('canvas');
-    art(canvas, picture.puzzle);
+    Puzzle.finished(canvas, picture.puzzle, 1536);
+    const shapes = Puzzle.isShapes(picture.puzzle);
+    $('saveArt').textContent = shapes ? 'Save picture' : 'Save pixel art';
     let photo = null;
     try {
       const saved = await Store.photo(picture.id);
@@ -329,7 +375,7 @@
     } catch { /* no photo: the pixel art shows on its own */ }
     show('finish');
     Finish.open({
-      art: canvas, photo, title: picture.title || 'You finished it!', note: picture.note ?? '', fresh: !picture.progress.revealed,
+      art: canvas, artName: shapes ? 'Shapes' : 'Pixels', crisp: !shapes, photo, title: picture.title || 'You finished it!', note: picture.note ?? '', fresh: !picture.progress.revealed,
     });
     if (!picture.progress.revealed) {
       Store.saveProgress({ ...picture.progress, revealed: true }).catch(() => {}); // worst case, it melts again
@@ -337,15 +383,9 @@
     // Made ahead of the tap on Save, because Safari only shares straight after a tap.
     artFile = null;
     $('saveArt').disabled = true;
-    const { n } = picture.puzzle;
-    const big = document.createElement('canvas');
-    big.width = big.height = n * Math.floor(1536 / n);
-    const g = big.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.drawImage(canvas, 0, 0, big.width, big.height);
-    big.toBlob((b) => {
+    canvas.toBlob((b) => {
       if (!b) return;
-      artFile = new File([b], 'pixel-art.png', { type: 'image/png' });
+      artFile = new File([b], shapes ? 'picture.png' : 'pixel-art.png', { type: 'image/png' });
       $('saveArt').disabled = false;
     }, 'image/png');
   }
@@ -378,20 +418,8 @@
   // ---------- Gallery ----------
   const countOf = (p) => p.progress.filled.reduce((a, b) => a + b, 0);
   const isDone = (p) => countOf(p) === p.progress.filled.length;
-  const art = (canvas, puzzle) => thumbnail(canvas, { puzzle, progress: { filled: puzzle.cells.map(() => 1) } });
 
-  function thumbnail(canvas, { puzzle: { n, cells, palette }, progress: { filled } }) {
-    canvas.width = canvas.height = n;
-    const g = canvas.getContext('2d');
-    const img = g.createImageData(n, n);
-    cells.forEach((c, i) => {
-      const { rgb } = palette[c];
-      const v = Converter.grey(rgb);
-      img.data.set(filled[i] ? rgb : [v, v, v], i * 4);
-      img.data[i * 4 + 3] = 255;
-    });
-    g.putImageData(img, 0, 0);
-  }
+  const thumbnail = (canvas, { puzzle, progress }) => Puzzle.thumbnail(canvas, puzzle, progress.filled);
 
   function card(picture) {
     const count = countOf(picture);
@@ -467,6 +495,7 @@
     try { await doom(); } catch { say("That didn't delete. Try again."); }
   });
   $('cancelNew').addEventListener('click', () => {
+    stopShapes();
     levels = null;
     if (forGift) GiftMaker.open(); else openGallery();
   });
@@ -574,7 +603,7 @@
   drawHero();
 
   // ---------- The way into the gift maker: five quick taps on the big heading ----------
-  GiftMaker.start({ say, show, art, shareFile, confirmDelete, leave: () => openGallery() });
+  GiftMaker.start({ say, show, shareFile, confirmDelete, leave: () => openGallery() });
   let taps = [];
   for (const h of document.querySelectorAll('.secret')) {
     h.addEventListener('click', (e) => {

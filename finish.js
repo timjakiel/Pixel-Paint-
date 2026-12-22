@@ -7,11 +7,11 @@ const Finish = (() => {
   const view = $('reveal');
   const ctx = view.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let now = null; // { art, photo } on screen
+  let now = null; // { art, photo, crisp } on screen
   let run = 0; // goes up to cancel an older melt
 
   function put(picture, target = ctx) {
-    target.imageSmoothingEnabled = picture !== now.art; // keep the art's squares crisp
+    target.imageSmoothingEnabled = picture !== now.art || !now.crisp;
     target.imageSmoothingQuality = 'high';
     target.drawImage(picture, 0, 0, SIDE, SIDE);
   }
@@ -73,10 +73,12 @@ const Finish = (() => {
     $('finish').classList.remove('waiting');
   }
 
-  // art: a canvas. photo: an image, or null. fresh: play the melt first.
-  function open({ art, photo, title, note, fresh }) {
+  // art: a canvas. photo: an image, or null. crisp: keep the art's square edges
+  // sharp. artName: what its button says. fresh: play the melt first.
+  function open({ art, artName, crisp, photo, title, note, fresh }) {
     view.width = view.height = SIDE;
-    now = { art, photo };
+    now = { art, photo, crisp };
+    $('seeArt').textContent = artName;
     $('finishTitle').textContent = title;
     $('finishNote').textContent = note;
     $('finishNote').hidden = !note;

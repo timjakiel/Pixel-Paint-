@@ -1,6 +1,6 @@
 # Pixel Paint
 
-Turn a photo into a numbered pixel picture and paint it square by square. It runs in the browser, works offline, and keeps every photo on the phone.
+Turn a photo into a numbered picture and paint it, as pixels or as shapes. It runs in the browser, works offline, and keeps every photo on the phone.
 
 Plain HTML, CSS and JavaScript, with nothing to install or build. GitHub Pages serves this folder as it is.
 
@@ -9,7 +9,10 @@ Plain HTML, CSS and JavaScript, with nothing to install or build. GitHub Pages s
 | File | What it does |
 |---|---|
 | `converter.js` | Turns a photo into a grid and a palette |
-| `painter.js` | The painting screen |
+| `shapes.js` | Turns a photo into coloring book shapes |
+| `puzzle.js` | What every picture can do, whichever style it is |
+| `boards.js` | Draws the picture being painted: squares or shapes |
+| `painter.js` | The painting screen: fingers, zoom, color bar |
 | `store.js` | Saving, backup and restore |
 | `finish.js` | The melt into the photo, and the note |
 | `gift.js` | The hidden gift maker. Tap the big heading five times quickly to open it |

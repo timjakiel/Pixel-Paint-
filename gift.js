@@ -15,7 +15,7 @@ const GiftMaker = (() => {
     clearTimeout(waiting.get(draft));
     waiting.set(draft, setTimeout(() => keep(draft), 400));
   }
-  const keepAll = () => [...waiting.keys()].forEach(keep);
+  const keepAll = () => Promise.all([...waiting.keys()].map(keep));
   document.addEventListener('visibilitychange', () => { if (document.hidden) keepAll(); });
   addEventListener('pagehide', keepAll);
 
@@ -30,7 +30,7 @@ const GiftMaker = (() => {
   function row(draft) {
     const li = document.createElement('li');
     const canvas = document.createElement('canvas');
-    app.art(canvas, draft.puzzle);
+    Puzzle.thumbnail(canvas, draft.puzzle);
     const field = (tag, key, label, hint) => {
       const wrap = document.createElement('label');
       const input = document.createElement(tag);
@@ -49,7 +49,7 @@ const GiftMaker = (() => {
     remove.addEventListener('click', () => app.confirmDelete({
       title: 'Remove this from the gift?',
       text: 'Its title and note go too.',
-      draw: (c) => app.art(c, draft.puzzle),
+      draw: (c) => Puzzle.thumbnail(c, draft.puzzle),
       go: async () => {
         clearTimeout(waiting.get(draft));
         waiting.delete(draft);
@@ -64,6 +64,7 @@ const GiftMaker = (() => {
   }
 
   async function open() {
+    await keepAll(); // so notes typed a moment ago are in what we read back
     try { drafts = await Store.drafts(); } catch { app.say("I can't reach the saved gift. Close the app fully, then open it again."); }
     $('drafts').replaceChildren(...drafts.map(row));
     count();

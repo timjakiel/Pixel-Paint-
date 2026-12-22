@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Photo pixel painter</title>
-<meta name="claude:search" content="A pixel coloring app for phones, in the style of paint by number. Pick a photo, pinch and drag to frame a square, choose a grid of 48, 64, 96 or 128 squares, tune the colors, then paint the numbered grey picture square by square by tapping and dragging. It has a gallery that saves pictures in progress, a color bar, zoom, a Find one button, backup and restore. Finished pictures melt into the original photo, and gift files can carry a hidden note. Photos stay on the device.">
+<meta name="claude:search" content="A pixel coloring app for phones, in the style of paint by number. Pick a photo, pinch and drag to frame a square, choose a grid of 48, 64, 96 or 128 squares, tune the colors, then paint the numbered grey picture square by square, or turn it into numbered shapes that fill with one tap. It has a gallery that saves pictures in progress, a color bar, zoom, a Find one button, backup and restore. Finished pictures melt into the original photo, and gift files can carry a hidden note. Photos stay on the device.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c2529" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -52,11 +52,14 @@
       <div class="tabs">
         <button id="tabFrame" aria-pressed="true">Frame</button>
         <button id="tabPixels" aria-pressed="false">Pixels</button>
+        <button id="tabShapes" aria-pressed="false">Shapes</button>
       </div>
     </div>
     <div id="stage">
       <canvas id="crop" tabindex="0" role="img" aria-label="Your photo. Drag to move, pinch to zoom. Arrow keys and plus or minus also work."></canvas>
       <canvas id="pixels" role="img" aria-label="Pixel preview" hidden></canvas>
+      <canvas id="shapes" role="img" aria-label="Shapes preview" hidden></canvas>
+      <p id="busy" role="status" hidden>Working…</p>
     </div>
   </div>
 
@@ -65,7 +68,11 @@
       <canvas id="mini" role="img" aria-label="Small live pixel preview"></canvas>
       <p><strong>Drag to move, pinch to zoom.</strong><br><span class="soft">Got a face in there? Zoom in until it fills most of the square.</span></p>
     </div>
-    <button class="go" id="next">See the pixels</button>
+    <div class="row">
+      <button class="go" id="next">Pixels</button>
+      <button class="go" id="nextShapes">Shapes</button>
+    </div>
+    <p class="soft">Paint tiny squares, or tap whole shapes like a coloring book. You can compare both before you start.</p>
   </section>
 
   <section class="controls" id="pixelPanel" hidden>
@@ -94,7 +101,7 @@
     <div class="status"><strong id="progress"></strong><div class="track"><i id="meter"></i></div></div>
     <button id="whole">Whole picture</button>
   </header>
-  <canvas id="board" role="img" aria-label="Your picture. Tap a highlighted square to paint it, or drag to paint several. Pinch to zoom."></canvas>
+  <canvas id="board" role="img" aria-label="Your picture. Tap a highlighted square or shape to paint it. Drag from a highlighted square to paint several. Pinch to zoom."></canvas>
   <footer>
     <div id="bar" role="group" aria-label="Colors"></div>
     <button id="find">Find one</button>
@@ -142,7 +149,10 @@
 </dialog>
 <p id="say" role="status" hidden></p>
 <script src="converter.js"></script>
+<script src="shapes.js"></script>
+<script src="puzzle.js"></script>
 <script src="store.js"></script>
+<script src="boards.js"></script>
 <script src="painter.js"></script>
 <script src="finish.js"></script>
 <script src="gift.js"></script>

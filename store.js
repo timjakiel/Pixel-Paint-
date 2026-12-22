@@ -149,11 +149,33 @@ const Store = (() => {
   const hide = (note) => toText(new TextEncoder().encode(note));
   const unhide = (text) => new TextDecoder().decode(toBytes(text));
 
+  // Shapes pictures are mostly long runs of one color, so files store the runs.
+  function squeeze(cells) {
+    const out = [];
+    for (let i = 0; i < cells.length;) {
+      let k = 1;
+      while (k < 255 && cells[i + k] === cells[i]) k++;
+      out.push(k, cells[i]);
+      i += k;
+    }
+    return Uint8Array.from(out);
+  }
+  function unsqueeze(runs, length) {
+    const out = new Uint8Array(length);
+    let at = 0;
+    for (let i = 0; i < runs.length; i += 2) {
+      if (at + runs[i] > length) throw new Error('Damaged picture');
+      out.fill(runs[i + 1], at, at += runs[i]);
+    }
+    if (at !== length) throw new Error('Damaged picture');
+    return out;
+  }
+
   function wrap({ progress, note, ...p }, photo) {
     return {
       ...p,
       hidden: note ? hide(note) : undefined,
-      puzzle: { ...p.puzzle, cells: toText(p.puzzle.cells) },
+      puzzle: { ...p.puzzle, cells: toText(Puzzle.isShapes(p.puzzle) ? squeeze(p.puzzle.cells) : p.puzzle.cells) },
       progress: progress && { ...progress, filled: toText(progress.filled) },
       photo: photo && { type: photo.type, bytes: toText(new Uint8Array(photo.bytes)) },
     };
@@ -174,21 +196,26 @@ const Store = (() => {
 
   // Check everything before touching storage, so a bad file changes nothing.
   function readPicture({ photo, progress, hidden, ...p }) {
-    const { n, palette } = p.puzzle;
-    const cells = toBytes(p.puzzle.cells);
-    const filled = progress ? toBytes(progress.filled) : new Uint8Array(n * n); // gifts start blank
+    const { type, n, palette } = p.puzzle;
+    const shapes = type === 'shapes';
+    if (type !== undefined && !shapes) throw new Error('Made by a newer app');
+    if (!Number.isInteger(n) || n < 1 || (shapes ? n !== Shapes.N : n > 256)) throw new Error('Damaged picture');
+    const cells = shapes ? unsqueeze(toBytes(p.puzzle.cells), n * n) : toBytes(p.puzzle.cells);
+    if (cells.length !== n * n) throw new Error('Damaged picture');
+    const puzzle = { ...(shapes && { type }), n, cells, palette };
+    const items = Puzzle.itemColors(puzzle);
+    const filled = progress ? toBytes(progress.filled) : new Uint8Array(items.length); // gifts start blank
     const words = { title: p.title ?? '', note: hidden ? unhide(hidden) : '' };
     const byte = (v) => Number.isInteger(v) && v >= 0 && v <= 255;
-    const fine = typeof p.id === 'string' && p.id && Number.isInteger(n) && n > 0 && n <= 256 &&
-      cells.length === n * n && filled.length === n * n && filled.every((v) => v <= 1) &&
+    const fine = typeof p.id === 'string' && p.id && filled.length === items.length && filled.every((v) => v <= 1) &&
       Array.isArray(palette) && palette.length > 0 && palette.length <= 255 &&
       palette.every((c) => c.rgb.length === 3 && c.rgb.every(byte)) &&
       cells.every((c) => c < palette.length);
     if (!fine || typeof words.title !== 'string') throw new Error('Damaged picture');
     const count = palette.map(() => 0);
-    cells.forEach((c) => count[c]++);
+    items.forEach((c) => count[c]++);
     return {
-      picture: { ...p, ...words, puzzle: { n, cells, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
+      picture: { ...p, ...words, puzzle: { ...puzzle, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
       photo: photo && { type: String(photo.type), bytes: toBytes(photo.bytes).buffer },
       progress: { color: 0, spot: null, ...progress, id: p.id, updated: Number(progress?.updated) || 0, filled },
     };
