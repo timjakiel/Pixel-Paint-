@@ -19,6 +19,7 @@
   let sampled = null; // averaged squares; null when the crop or size changed
   let size = SIZES.find((s) => s.id === START_SIZE);
   let tab = 'frame';
+  let forGift = false; // the photo being framed goes into the gift maker
   let latest = null; // the puzzle now in the preview
   const chosenColors = Object.fromEntries(SIZES.map((s) => [s.id, s.colors]));
 
@@ -60,6 +61,8 @@
     crop = { x: (canvas.width - s) / 2, y: (canvas.height - s) / 2, size: s };
     sampled = null;
     $('brightness').value = $('contrast').value = 0;
+    forGift = !$('maker').hidden;
+    $('start').textContent = forGift ? 'Add to gift' : 'Start painting';
     show('editor');
     showTab('frame');
   }
@@ -242,7 +245,7 @@
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
   function show(name) {
     $('install').hidden = framed || installed || !iPhone || !['welcome', 'gallery'].includes(name);
-    for (const id of ['welcome', 'gallery', 'editor']) $(id).hidden = id !== name;
+    for (const id of ['welcome', 'gallery', 'editor', 'finish', 'maker']) $(id).hidden = id !== name;
     scrollTo(0, 0);
   }
 
@@ -271,6 +274,11 @@
     $('start').disabled = true;
     draw(); // make sure the puzzle matches the sliders exactly
     try {
+      if (forGift) {
+        await GiftMaker.add({ size: size.id, puzzle: latest, photo: await cropToJpeg() });
+        levels = null;
+        return;
+      }
       const id = crypto.randomUUID();
       const picture = { id, created: Date.now(), size: size.id, puzzle: latest };
       const progress = { id, filled: new Uint8Array(latest.n ** 2), color: 0, spot: null, updated: Date.now() };
@@ -279,7 +287,7 @@
       levels = null; // free the memory held by the full photo
       paintPicture({ ...picture, progress });
     } catch {
-      say("That didn't save, so I didn't start it. Your phone's storage may be full.");
+      say("That didn't save, so I stopped. Your phone's storage may be full.");
     } finally {
       $('start').disabled = false;
     }
@@ -287,17 +295,90 @@
 
   let saving = Promise.resolve();
   function paintPicture(picture) {
+    if (isDone(picture)) { finishPicture(picture); return; }
     show(null);
     Painter.open(picture, {
       stroke: (progress) => {
         saving = Store.saveProgress({ ...progress, updated: Date.now() }).catch(() => say(NOT_SAVING));
       },
       leave: async () => { await saving; await openGallery(); },
+      done: async () => {
+        await saving;
+        finishPicture((await Store.list().catch(() => [])).find((p) => p.id === picture.id)
+          ?? { ...picture, progress: { ...picture.progress, filled: picture.progress.filled.slice().fill(1) } });
+      },
     });
+  }
+
+  // ---------- The finish ----------
+  const nameOf = (p) => p.title || SIZES.find((s) => s.id === p.size)?.name || 'Picture';
+  let artFile = null;
+
+  async function finishPicture(picture) {
+    const canvas = document.createElement('canvas');
+    art(canvas, picture.puzzle);
+    let photo = null;
+    try {
+      const saved = await Store.photo(picture.id);
+      if (saved) {
+        const url = URL.createObjectURL(new Blob([saved.bytes], { type: saved.type }));
+        const img = new Image();
+        img.src = url;
+        await img.decode().then(() => { photo = img; }).finally(() => URL.revokeObjectURL(url));
+      }
+    } catch { /* no photo: the pixel art shows on its own */ }
+    show('finish');
+    Finish.open({
+      art: canvas, photo, title: picture.title || 'You finished it!', note: picture.note ?? '', fresh: !picture.progress.revealed,
+    });
+    if (!picture.progress.revealed) {
+      Store.saveProgress({ ...picture.progress, revealed: true }).catch(() => {}); // worst case, it melts again
+    }
+    // Made ahead of the tap on Save, because Safari only shares straight after a tap.
+    artFile = null;
+    $('saveArt').disabled = true;
+    const { n } = picture.puzzle;
+    const big = document.createElement('canvas');
+    big.width = big.height = n * Math.floor(1536 / n);
+    const g = big.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(canvas, 0, 0, big.width, big.height);
+    big.toBlob((b) => {
+      if (!b) return;
+      artFile = new File([b], 'pixel-art.png', { type: 'image/png' });
+      $('saveArt').disabled = false;
+    }, 'image/png');
+  }
+  $('saveArt').addEventListener('click', () => shareFile(artFile));
+  $('leaveFinish').addEventListener('click', () => { Finish.close(); openGallery(); });
+
+  // Opens the iPhone share sheet, or downloads where there isn't one.
+  // Returns false if it was closed without saving.
+  async function shareFile(file) {
+    if (framed) {
+      say("Saving files works in the Home Screen app. This test page isn't allowed to.");
+      return false;
+    }
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return true;
+      } catch (err) {
+        if (err.name === 'AbortError') return false;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
   }
 
   // ---------- Gallery ----------
   const countOf = (p) => p.progress.filled.reduce((a, b) => a + b, 0);
+  const isDone = (p) => countOf(p) === p.progress.filled.length;
+  const art = (canvas, puzzle) => thumbnail(canvas, { puzzle, progress: { filled: puzzle.cells.map(() => 1) } });
 
   function thumbnail(canvas, { puzzle: { n, cells, palette }, progress: { filled } }) {
     canvas.width = canvas.height = n;
@@ -317,7 +398,7 @@
     const total = picture.progress.filled.length;
     const finished = count === total;
     const percent = Math.floor((100 * count) / total);
-    const name = SIZES.find((s) => s.id === picture.size)?.name ?? 'Picture';
+    const name = nameOf(picture);
     const li = document.createElement('li');
     const open = document.createElement('button');
     const canvas = document.createElement('canvas');
@@ -325,8 +406,14 @@
     const more = document.createElement('button');
     thumbnail(canvas, picture);
     open.className = 'open';
-    label.textContent = finished ? name : percent ? `${percent}% painted` : count ? 'Just started' : 'Not started';
-    open.setAttribute('aria-label', `${name} picture, ${finished ? 'finished' : `${percent}% painted`}`);
+    const status = percent ? `${percent}% painted` : count ? 'Just started' : 'Not started';
+    label.textContent = finished || picture.title ? name : status;
+    if (!finished && picture.title) {
+      const small = document.createElement('small');
+      small.textContent = status;
+      label.append(small);
+    }
+    open.setAttribute('aria-label', `${name}, ${finished ? 'finished' : `${percent}% painted`}`);
     open.append(canvas, label);
     open.addEventListener('click', () => paintPicture(picture));
     more.className = 'more';
@@ -344,8 +431,11 @@
     } catch {
       say("I can't reach the saved pictures. Close the app fully, then open it again.");
     }
-    const finished = (p) => countOf(p) === p.progress.filled.length;
-    const groups = { doing: pictures.filter((p) => !finished(p)), finished: pictures.filter(finished) };
+    const groups = {
+      gifts: pictures.filter((p) => p.gift && !isDone(p)),
+      doing: pictures.filter((p) => !p.gift && !isDone(p)),
+      finished: pictures.filter(isDone),
+    };
     for (const [id, items] of Object.entries(groups)) {
       $(id).hidden = !items.length;
       $(id).querySelector('ul').replaceChildren(...items.map(card));
@@ -353,21 +443,33 @@
     show(pictures.length ? 'gallery' : 'welcome');
   }
 
-  let doomed = null;
-  function askDelete(picture, percent, finished) {
-    doomed = picture.id;
-    thumbnail($('doomedPicture'), picture);
-    $('doomedText').textContent = finished
-      ? 'You finished this one. Deleting it is for good.'
-      : `This one is ${percent}% painted. Deleting it is for good.`;
+  let doom = null; // what the Delete button will do
+  function confirmDelete({ title, text, draw: drawIt, go }) {
+    doom = go;
+    drawIt($('doomedPicture'));
+    $('deleteTitle').textContent = title;
+    $('doomedText').textContent = text;
     $('deleteBox').showModal();
+  }
+  function askDelete(picture, percent, finished) {
+    const lost = picture.note && finished ? 'You finished this one. Deleting it and its note is for good.'
+      : finished ? 'You finished this one. Deleting it is for good.'
+        : `This one is ${percent}% painted. Deleting it is for good.`;
+    confirmDelete({
+      title: 'Delete this picture?',
+      text: lost,
+      draw: (c) => thumbnail(c, picture),
+      go: async () => { await Store.remove(picture.id); await openGallery(); },
+    });
   }
   $('delete').addEventListener('click', async () => {
     $('deleteBox').close();
-    try { await Store.remove(doomed); } catch { say("That didn't delete. Try again."); }
-    openGallery();
+    try { await doom(); } catch { say("That didn't delete. Try again."); }
   });
-  $('cancelNew').addEventListener('click', () => { levels = null; openGallery(); });
+  $('cancelNew').addEventListener('click', () => {
+    levels = null;
+    if (forGift) GiftMaker.open(); else openGallery();
+  });
   for (const b of document.querySelectorAll('dialog .close')) {
     b.addEventListener('click', () => b.closest('dialog').close());
   }
@@ -400,39 +502,28 @@
   $('openRestore').addEventListener('click', openBackup);
 
   $('saveBackup').addEventListener('click', async () => {
-    if (navigator.canShare?.({ files: [backupFile] })) {
-      try {
-        await navigator.share({ files: [backupFile] });
-        $('backupBox').close();
-        return;
-      } catch (err) {
-        if (err.name === 'AbortError') return; // closed the share sheet
-      }
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(backupFile);
-    a.download = backupFile.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    $('backupBox').close();
+    if (await shareFile(backupFile)) $('backupBox').close();
   });
 
-  $('restoreFile').addEventListener('change', async (e) => {
+  // One picker opens both kinds of file, so choosing the wrong button is harmless.
+  $('anyFile').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
     $('backupBox').close();
     let text;
     try {
-      const { total, added } = await Store.restore(await file.text());
+      const { gift, total, added } = await Store.openFile(await file.text());
       navigator.storage?.persist?.().catch(() => {});
-      text = added
+      text = gift
+        ? added ? `${added} ${added === 1 ? 'gift is' : 'gifts are'} waiting for you.` : 'You already have this gift. Your painting is safe.'
+        : added
         ? `Restored ${added} ${added === 1 ? 'picture' : 'pictures'}.`
         : `You already had ${total === 1 ? 'that picture' : `all ${total}`}. Any extra painting was added.`;
     } catch (err) {
       text = err?.name === 'QuotaExceededError'
         ? 'Not enough space on this phone. Nothing was changed.'
-        : "That isn't a backup from this app, or it's damaged. Nothing was changed.";
+        : "That isn't a gift or backup from this app, or it's damaged. Nothing was changed.";
     }
     await openGallery();
     say(text);
@@ -481,6 +572,16 @@
     });
   }
   drawHero();
+
+  // ---------- The way into the gift maker: five quick taps on the big heading ----------
+  GiftMaker.start({ say, show, art, shareFile, confirmDelete, leave: () => openGallery() });
+  let taps = [];
+  for (const h of document.querySelectorAll('.secret')) {
+    h.addEventListener('click', (e) => {
+      taps = [...taps.filter((t) => e.timeStamp - t < 2500), e.timeStamp];
+      if (taps.length >= 5) { taps = []; GiftMaker.open(); }
+    });
+  }
 
   // ---------- Opening the app ----------
   installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;

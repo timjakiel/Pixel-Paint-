@@ -1,9 +1,9 @@
 // Keeps a copy of the app on the phone so it opens without internet.
 // Change VERSION every time any file changes, or phones keep the old app.
-const VERSION = '3.0';
+const VERSION = '4.0';
 const CACHE = `pixel-paint-${VERSION}`;
 const FILES = [
-  './', 'style.css', 'converter.js', 'store.js', 'painter.js', 'app.js',
+  './', 'style.css', 'converter.js', 'store.js', 'painter.js', 'finish.js', 'gift.js', 'app.js',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
 ];
 

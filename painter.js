@@ -18,6 +18,7 @@ const Painter = (() => {
   let color = 0;
   let onLeave = () => {};
   let onStroke = () => {};
+  let onDone = () => {};
   let unsaved = false;
   const cam = { x: 0, y: 0, z: 1 }; // top-left corner and square size, in screen points
   let W = 0;
@@ -466,6 +467,7 @@ const Painter = (() => {
   // What to remember: the painted squares, the color, and where she was looking.
   function save(always) {
     if (!job || !(unsaved || always)) return;
+    const justDone = unsaved && !job.left.some(Boolean);
     unsaved = false;
     onStroke({
       id: job.id,
@@ -473,12 +475,16 @@ const Painter = (() => {
       color,
       spot: { x: (W / 2 - cam.x) / cam.z, y: (H / 2 - cam.y) / cam.z, z: cam.z },
     });
+    // Give the whole picture a moment on screen before the finish starts.
+    const mine = job;
+    if (justDone) setTimeout(() => { if (job === mine && !$('painter').hidden) { $('painter').hidden = true; onDone(); } }, 900);
   }
   const leaving = () => { if (!$('painter').hidden) save(true); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); });
   addEventListener('pagehide', leaving);
 
-  function open({ id, puzzle, progress }, { stroke, leave }) {
+  function open({ id, puzzle, progress }, { stroke, leave, done }) {
+    onDone = done;
     onStroke = stroke;
     onLeave = leave;
     const filled = progress.filled.slice();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Photo pixel painter</title>
-<meta name="claude:search" content="A pixel coloring app for phones, in the style of paint by number. Pick a photo, pinch and drag to frame a square, choose a grid of 48, 64, 96 or 128 squares, tune the colors, then paint the numbered grey picture square by square by tapping and dragging. It has a gallery that saves pictures in progress, a color bar, zoom, a Find one button, and backup and restore. Photos stay on the device.">
+<meta name="claude:search" content="A pixel coloring app for phones, in the style of paint by number. Pick a photo, pinch and drag to frame a square, choose a grid of 48, 64, 96 or 128 squares, tune the colors, then paint the numbered grey picture square by square by tapping and dragging. It has a gallery that saves pictures in progress, a color bar, zoom, a Find one button, backup and restore. Finished pictures melt into the original photo, and gift files can carry a hidden note. Photos stay on the device.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c2529" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,26 +17,32 @@
 <body>
 <p id="install" hidden><strong>Add this to your Home Screen first.</strong> Tap Share, then Add to Home Screen, and open it from there. Pictures you start here in Safari won't move over.</p>
 <input type="file" id="file" accept="image/*">
+<input type="file" id="anyFile">
 <main id="welcome" hidden>
   <canvas id="hero" width="1280" height="1280" role="img" aria-label="A pixel sunset over the sea, half painted, half grey numbered squares"></canvas>
   <div class="intro">
     <div>
-      <h1>Turn a photo into pixels</h1>
+      <h1 class="secret">Turn a photo into pixels</h1>
       <p class="soft">Pick one, frame it, then choose how detailed it gets. Your photo never leaves this device.</p>
     </div>
     <label class="button go" for="file" id="pick">Choose a photo</label>
+    <label class="button" for="anyFile">Open a gift</label>
     <button id="openRestore">Restore a backup</button>
   </div>
 </main>
 
 <main id="gallery" hidden>
   <header>
-    <h1>Your pictures</h1>
+    <h1 class="secret">Your pictures</h1>
     <label class="button go" for="file">New</label>
   </header>
+  <section id="gifts"><h2>Gifts</h2><ul></ul></section>
   <section id="doing"><h2>In progress</h2><ul></ul></section>
   <section id="finished"><h2>Finished</h2><ul></ul></section>
-  <button id="openBackup">Back up or restore</button>
+  <div class="row">
+    <label class="button" for="anyFile">Open a gift</label>
+    <button id="openBackup">Back up or restore</button>
+  </div>
 </main>
 
 <main id="editor" hidden>
@@ -95,6 +101,30 @@
   </footer>
 </main>
 
+<main id="finish" hidden>
+  <header><button id="leaveFinish">Back</button></header>
+  <canvas id="reveal" role="img" aria-label="Your finished picture"></canvas>
+  <div class="after">
+    <h1 id="finishTitle"></h1>
+    <p id="finishNote"></p>
+    <div class="tabs" id="looks">
+      <button id="seePhoto">Photo</button>
+      <button id="seeArt">Pixels</button>
+    </div>
+    <button class="go" id="saveArt">Save pixel art</button>
+    <button id="replay">Watch it melt again</button>
+  </div>
+</main>
+
+<main id="maker" hidden>
+  <header><button id="leaveMaker">Back</button><h1>Gift maker</h1></header>
+  <p id="giftCount" class="soft" role="status"></p>
+  <ul id="drafts"></ul>
+  <label class="button" for="file">Add a photo</label>
+  <button class="go" id="saveGift">Save gift file</button>
+  <p class="soft">The file holds the photos and notes, so send it only to someone you trust, and never put it on the website.</p>
+</main>
+
 <dialog id="deleteBox" aria-labelledby="deleteTitle">
   <canvas id="doomedPicture" aria-hidden="true"></canvas>
   <h2 id="deleteTitle">Delete this picture?</h2>
@@ -107,14 +137,15 @@
   <h2 id="backupTitle">Back up everything</h2>
   <p id="backupText" class="soft" role="status"></p>
   <button class="go" id="saveBackup">Save backup file</button>
-  <input type="file" id="restoreFile">
-  <label class="button" for="restoreFile">Restore from a file</label>
+  <label class="button" for="anyFile">Restore from a file</label>
   <button class="close">Close</button>
 </dialog>
 <p id="say" role="status" hidden></p>
 <script src="converter.js"></script>
 <script src="store.js"></script>
 <script src="painter.js"></script>
+<script src="finish.js"></script>
+<script src="gift.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

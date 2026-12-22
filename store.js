@@ -2,15 +2,18 @@
 //   pictures: the puzzle itself, written once
 //   photos:   the cropped photo, kept for the finish
 //   progress: which squares are painted, written after every stroke
+//   drafts:   pictures waiting in the gift maker
 const Store = (() => {
-  const STORES = ['pictures', 'photos', 'progress'];
+  const STORES = ['pictures', 'photos', 'progress', 'drafts'];
   let opening = null;
 
   function connect() {
     opening ??= new Promise((done, fail) => {
-      const ask = indexedDB.open('pixel-painter', 1);
+      const ask = indexedDB.open('pixel-painter', 2);
       ask.onupgradeneeded = () => {
-        for (const name of STORES) ask.result.createObjectStore(name, { keyPath: 'id' });
+        for (const name of STORES) {
+          if (!ask.result.objectStoreNames.contains(name)) ask.result.createObjectStore(name, { keyPath: 'id' });
+        }
       };
       ask.onerror = () => fail(ask.error);
       ask.onsuccess = () => {
@@ -58,7 +61,8 @@ const Store = (() => {
       if (!old) return; // the picture was deleted
       const filled = progress.filled.slice();
       old.filled.forEach((v, i) => { if (v) filled[i] = 1; });
-      all.put({ ...progress, filled });
+      const newest = progress.updated >= old.updated ? progress : old;
+      all.put({ ...newest, filled, revealed: Boolean(old.revealed || progress.revealed) });
     };
   }
 
@@ -124,7 +128,15 @@ const Store = (() => {
       .sort((a, b) => b.progress.updated - a.progress.updated);
   }
 
-  // ---------- Backup ----------
+  const photo = (id) => run('readonly', (_, photos) => photos.get(id));
+
+  // ---------- Gift maker drafts ----------
+  const saveDraft = (draft) => run('readwrite', (_, __, ___, drafts) => { drafts.put(draft); });
+  const removeDraft = (id) => run('readwrite', (_, __, ___, drafts) => { drafts.delete(id); });
+  const drafts = async () => (await run('readonly', (_, __, ___, all) => all.getAll()))
+    .sort((a, b) => a.created - b.created);
+
+  // ---------- Files: backups and gifts ----------
   function toText(bytes) {
     let s = '';
     for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -132,60 +144,82 @@ const Store = (() => {
   }
   const toBytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
+  // Notes are scrambled so a glance at the file can't spoil them. This is not a
+  // lock: someone determined could still read them.
+  const hide = (note) => toText(new TextEncoder().encode(note));
+  const unhide = (text) => new TextDecoder().decode(toBytes(text));
+
+  function wrap({ progress, note, ...p }, photo) {
+    return {
+      ...p,
+      hidden: note ? hide(note) : undefined,
+      puzzle: { ...p.puzzle, cells: toText(p.puzzle.cells) },
+      progress: progress && { ...progress, filled: toText(progress.filled) },
+      photo: photo && { type: photo.type, bytes: toText(new Uint8Array(photo.bytes)) },
+    };
+  }
+
+  function wrapGift(items) {
+    const pictures = items.map(({ photo, title, ...d }, i) =>
+      wrap({ ...d, gift: true, title: title.trim() || `Gift ${i + 1}`, note: d.note.trim() }, photo));
+    return JSON.stringify({ kind: 'pixel-painter-gift', version: 1, pictures });
+  }
+
   async function backup() {
     const pictures = await list();
     const photos = new Map((await run('readonly', (_, p) => p.getAll())).map((p) => [p.id, p]));
-    const out = pictures.map(({ progress, ...p }) => {
-      const photo = photos.get(p.id);
-      return {
-        ...p,
-        puzzle: { ...p.puzzle, cells: toText(p.puzzle.cells) },
-        progress: { ...progress, filled: toText(progress.filled) },
-        photo: photo && { type: photo.type, bytes: toText(new Uint8Array(photo.bytes)) },
-      };
-    });
+    const out = pictures.map((p) => wrap(p, photos.get(p.id)));
     return { count: out.length, text: JSON.stringify({ kind: 'pixel-painter-backup', version: 1, pictures: out }) };
   }
 
   // Check everything before touching storage, so a bad file changes nothing.
-  function readPicture({ photo, progress, ...p }) {
+  function readPicture({ photo, progress, hidden, ...p }) {
     const { n, palette } = p.puzzle;
     const cells = toBytes(p.puzzle.cells);
-    const filled = toBytes(progress.filled);
+    const filled = progress ? toBytes(progress.filled) : new Uint8Array(n * n); // gifts start blank
+    const words = { title: p.title ?? '', note: hidden ? unhide(hidden) : '' };
     const byte = (v) => Number.isInteger(v) && v >= 0 && v <= 255;
     const fine = typeof p.id === 'string' && p.id && Number.isInteger(n) && n > 0 && n <= 256 &&
       cells.length === n * n && filled.length === n * n && filled.every((v) => v <= 1) &&
       Array.isArray(palette) && palette.length > 0 && palette.length <= 255 &&
       palette.every((c) => c.rgb.length === 3 && c.rgb.every(byte)) &&
       cells.every((c) => c < palette.length);
-    if (!fine) throw new Error('Damaged picture');
+    if (!fine || typeof words.title !== 'string') throw new Error('Damaged picture');
     const count = palette.map(() => 0);
     cells.forEach((c) => count[c]++);
     return {
-      picture: { ...p, puzzle: { n, cells, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
+      picture: { ...p, ...words, puzzle: { n, cells, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
       photo: photo && { type: String(photo.type), bytes: toBytes(photo.bytes).buffer },
-      progress: { ...progress, id: p.id, updated: Number(progress.updated) || 0, filled },
+      progress: { color: 0, spot: null, ...progress, id: p.id, updated: Number(progress?.updated) || 0, filled },
     };
   }
 
-  // Adds missing pictures and keeps all painting from both copies. Deletes nothing.
-  async function restore(text) {
+  // Opens a backup or a gift. Adds missing pictures, keeps all painting from
+  // both copies, and deletes nothing.
+  async function openFile(text) {
     const file = JSON.parse(text);
-    if (file.kind !== 'pixel-painter-backup' || file.version !== 1) throw new Error('Not a backup');
+    const gift = file.kind === 'pixel-painter-gift';
+    if (!(gift || file.kind === 'pixel-painter-backup') || file.version !== 1) throw new Error('Not our file');
     const items = file.pictures.map(readPicture);
+    // The first gift goes at the top of the gallery.
+    if (gift) items.forEach((it, i) => { it.progress.updated = Date.now() - i; });
     const have = new Set((await list()).map((p) => p.id));
     await run('readwrite', (pictures, photos, all) => {
       for (const { picture, photo, progress } of items) {
-        if (have.has(picture.id)) mergeInto(all, progress);
-        else {
+        if (have.has(picture.id)) {
+          if (gift) { // opened again, perhaps with a corrected note
+            const ask = pictures.get(picture.id);
+            ask.onsuccess = () => pictures.put({ ...ask.result, title: picture.title, note: picture.note });
+          } else mergeInto(all, progress);
+        } else {
           pictures.put(picture);
           if (photo) photos.put({ id: picture.id, ...photo });
           all.put(progress);
         }
       }
     });
-    return { total: items.length, added: items.filter((i) => !have.has(i.picture.id)).length };
+    return { gift, total: items.length, added: items.filter((i) => !have.has(i.picture.id)).length };
   }
 
-  return { add, saveProgress, remove, list, backup, restore };
+  return { add, saveProgress, remove, list, photo, saveDraft, removeDraft, drafts, wrapGift, backup, openFile };
 })();
