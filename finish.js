@@ -23,7 +23,8 @@ const Finish = (() => {
     $('seeArt').setAttribute('aria-pressed', which === 'art');
   }
 
-  // Each little square of the art fades at its own moment.
+  // Each little square of the art fades at its own moment, under fireworks that
+  // are over by the time the note shows.
   function melt() {
     const mine = ++run;
     const top = document.createElement('canvas');
@@ -38,13 +39,15 @@ const Finish = (() => {
     const hold = calm.matches ? 200 : 900;
     const length = calm.matches ? 600 : 3200;
     put(now.art);
+    const sky = calm.matches ? null : Fireworks.start({ squares: now.crisp, length: hold + length });
     return new Promise((done) => {
       let began = null;
       function frame(time) {
-        if (mine !== run) { done(false); return; }
+        if (mine !== run) { sky?.end(); done(false); return; }
         began ??= time;
         const k = (time - began - hold) / length;
-        if (k >= 1) { look('photo'); done(true); return; }
+        if (k >= 1) { sky?.end(); look('photo'); done(true); return; }
+        sky?.draw(time - began);
         if (k > 0) {
           start.forEach((s, i) => {
             const f = calm.matches ? k : Math.min(1, Math.max(0, (k - s) / 0.25));
