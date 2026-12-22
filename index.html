@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Photo pixel painter</title>
+<meta name="claude:search" content="A pixel coloring app for phones, in the style of paint by number. Pick a photo, pinch and drag to frame a square, choose a grid of 48, 64, 96 or 128 squares, tune the colors, then paint the numbered grey picture square by square by tapping and dragging. It has a gallery that saves pictures in progress, a color bar, zoom, a Find one button, and backup and restore. Photos stay on the device.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c2529" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pixel Paint">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="install" hidden><strong>Add this to your Home Screen first.</strong> Tap Share, then Add to Home Screen, and open it from there. Pictures you start here in Safari won't move over.</p>
+<input type="file" id="file" accept="image/*">
+<main id="welcome" hidden>
+  <canvas id="hero" width="1280" height="1280" role="img" aria-label="A pixel sunset over the sea, half painted, half grey numbered squares"></canvas>
+  <div class="intro">
+    <div>
+      <h1>Turn a photo into pixels</h1>
+      <p class="soft">Pick one, frame it, then choose how detailed it gets. Your photo never leaves this device.</p>
+    </div>
+    <label class="button go" for="file" id="pick">Choose a photo</label>
+    <button id="openRestore">Restore a backup</button>
+  </div>
+</main>
+
+<main id="gallery" hidden>
+  <header>
+    <h1>Your pictures</h1>
+    <label class="button go" for="file">New</label>
+  </header>
+  <section id="doing"><h2>In progress</h2><ul></ul></section>
+  <section id="finished"><h2>Finished</h2><ul></ul></section>
+  <button id="openBackup">Back up or restore</button>
+</main>
+
+<main id="editor" hidden>
+  <div class="top">
+    <div class="bar">
+      <button id="cancelNew">Back</button>
+      <div class="tabs">
+        <button id="tabFrame" aria-pressed="true">Frame</button>
+        <button id="tabPixels" aria-pressed="false">Pixels</button>
+      </div>
+    </div>
+    <div id="stage">
+      <canvas id="crop" tabindex="0" role="img" aria-label="Your photo. Drag to move, pinch to zoom. Arrow keys and plus or minus also work."></canvas>
+      <canvas id="pixels" role="img" aria-label="Pixel preview" hidden></canvas>
+    </div>
+  </div>
+
+  <section class="frame" id="framePanel">
+    <div class="tip">
+      <canvas id="mini" role="img" aria-label="Small live pixel preview"></canvas>
+      <p><strong>Drag to move, pinch to zoom.</strong><br><span class="soft">Got a face in there? Zoom in until it fills most of the square.</span></p>
+    </div>
+    <button class="go" id="next">See the pixels</button>
+  </section>
+
+  <section class="controls" id="pixelPanel" hidden>
+    <fieldset id="sizes"><legend>Size</legend></fieldset>
+    <label class="slide">Colors <output id="colorsOut"></output>
+      <input type="range" id="colors" min="6" max="48"></label>
+    <label class="slide">Brightness <output id="brightnessOut"></output>
+      <input type="range" id="brightness" min="-100" max="100" value="0"></label>
+    <label class="slide">Contrast <output id="contrastOut"></output>
+      <input type="range" id="contrast" min="-100" max="100" value="0"></label>
+    <button id="reset">Reset sliders</button>
+    <div>
+      <strong id="summary"></strong>
+      <p class="soft" id="merged"></p>
+      <ol id="palette"></ol>
+    </div>
+    <div class="start">
+      <button class="go" id="start">Start painting</button>
+    </div>
+  </section>
+</main>
+
+<main id="painter" hidden>
+  <header>
+    <button id="leave">Back</button>
+    <div class="status"><strong id="progress"></strong><div class="track"><i id="meter"></i></div></div>
+    <button id="whole">Whole picture</button>
+  </header>
+  <canvas id="board" role="img" aria-label="Your picture. Tap a highlighted square to paint it, or drag to paint several. Pinch to zoom."></canvas>
+  <footer>
+    <div id="bar" role="group" aria-label="Colors"></div>
+    <button id="find">Find one</button>
+  </footer>
+</main>
+
+<dialog id="deleteBox" aria-labelledby="deleteTitle">
+  <canvas id="doomedPicture" aria-hidden="true"></canvas>
+  <h2 id="deleteTitle">Delete this picture?</h2>
+  <p id="doomedText" class="soft"></p>
+  <button class="go" id="delete">Delete</button>
+  <button class="close">Keep it</button>
+</dialog>
+
+<dialog id="backupBox" aria-labelledby="backupTitle">
+  <h2 id="backupTitle">Back up everything</h2>
+  <p id="backupText" class="soft" role="status"></p>
+  <button class="go" id="saveBackup">Save backup file</button>
+  <input type="file" id="restoreFile">
+  <label class="button" for="restoreFile">Restore from a file</label>
+  <button class="close">Close</button>
+</dialog>
+<p id="say" role="status" hidden></p>
+<script src="converter.js"></script>
+<script src="store.js"></script>
+<script src="painter.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

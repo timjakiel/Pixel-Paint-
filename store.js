@@ -1,0 +1,191 @@
+// Keeps pictures on the phone in IndexedDB, the browser's built-in storage.
+//   pictures: the puzzle itself, written once
+//   photos:   the cropped photo, kept for the finish
+//   progress: which squares are painted, written after every stroke
+const Store = (() => {
+  const STORES = ['pictures', 'photos', 'progress'];
+  let opening = null;
+
+  function connect() {
+    opening ??= new Promise((done, fail) => {
+      const ask = indexedDB.open('pixel-painter', 1);
+      ask.onupgradeneeded = () => {
+        for (const name of STORES) ask.result.createObjectStore(name, { keyPath: 'id' });
+      };
+      ask.onerror = () => fail(ask.error);
+      ask.onsuccess = () => {
+        const db = ask.result;
+        db.onclose = () => { opening = null; };
+        db.onversionchange = () => { db.close(); opening = null; };
+        done(db);
+      };
+    });
+    opening.catch(() => { opening = null; });
+    return opening;
+  }
+
+  // Runs one all-or-nothing batch of work. iPhones sometimes drop the storage
+  // connection while the app is in the background, so try a second time.
+  async function run(mode, work, again = true) {
+    try {
+      const db = await connect();
+      return await new Promise((done, fail) => {
+        const tx = db.transaction(STORES, mode);
+        const out = work(...STORES.map((s) => tx.objectStore(s)));
+        tx.oncomplete = () => done(out?.result ?? out);
+        tx.onabort = () => fail(tx.error ?? new Error('Storage stopped'));
+      });
+    } catch (err) {
+      if (!again || err?.name === 'QuotaExceededError') throw err;
+      opening?.then((db) => db.close(), () => {});
+      opening = null;
+      return run(mode, work, false);
+    }
+  }
+
+  const add = (picture, photo, progress) => run('readwrite', (pictures, photos, all) => {
+    pictures.put(picture);
+    if (photo) photos.put({ id: picture.id, ...photo });
+    all.put(progress);
+  });
+
+  // Painted squares are only ever added, so an older open copy of the app can
+  // never wipe out newer painting.
+  function mergeInto(all, progress) {
+    const ask = all.get(progress.id);
+    ask.onsuccess = () => {
+      const old = ask.result;
+      if (!old) return; // the picture was deleted
+      const filled = progress.filled.slice();
+      old.filled.forEach((v, i) => { if (v) filled[i] = 1; });
+      all.put({ ...progress, filled });
+    };
+  }
+
+  // IndexedDB takes a moment to write. If the app is closed in that moment the
+  // last stroke would be lost, so first jot the painted squares in localStorage,
+  // which writes at once, and pick up any leftover jotting at the next start.
+  const NOTE = 'pixel-painter-stroke:';
+  let turn = 0;
+
+  function jot(progress) {
+    const bits = new Uint8Array(Math.ceil(progress.filled.length / 8));
+    progress.filled.forEach((v, i) => { if (v) bits[i >> 3] |= 1 << (i & 7); });
+    const note = JSON.stringify({ ...progress, filled: toText(bits), size: progress.filled.length, turn: ++turn });
+    try { localStorage.setItem(NOTE + progress.id, note); } catch { /* the main save still runs */ }
+    return note;
+  }
+
+  function dropNote(id, note) {
+    try {
+      if (note === undefined || localStorage.getItem(NOTE + id) === note) localStorage.removeItem(NOTE + id);
+    } catch { /* nothing to drop */ }
+  }
+
+  async function saveProgress(progress) {
+    const note = jot(progress);
+    await run('readwrite', (_, __, all) => mergeInto(all, progress));
+    dropNote(progress.id, note);
+  }
+
+  async function recover() {
+    let notes = [];
+    try {
+      notes = Object.keys(localStorage).filter((k) => k.startsWith(NOTE)).map((k) => [k, localStorage.getItem(k)]);
+    } catch { return; }
+    for (const [key, note] of notes) {
+      const id = key.slice(NOTE.length);
+      let progress;
+      try {
+        const { size, turn: _, ...rest } = JSON.parse(note);
+        const bits = toBytes(rest.filled);
+        progress = { ...rest, filled: Uint8Array.from({ length: size }, (_, i) => (bits[i >> 3] >> (i & 7)) & 1) };
+      } catch {
+        dropNote(id, note);
+        continue;
+      }
+      await run('readwrite', (_, __, all) => mergeInto(all, progress));
+      dropNote(id, note);
+    }
+  }
+
+  async function remove(id) {
+    await run('readwrite', (...stores) => { stores.forEach((s) => s.delete(id)); });
+    dropNote(id);
+  }
+
+  async function list() {
+    await recover().catch(() => {}); // a full phone must not hide the gallery
+    const [pictures, progress] = await run('readonly', (p, _, g) => [p.getAll(), g.getAll()])
+      .then((asks) => asks.map((a) => a.result));
+    const byId = new Map(progress.map((g) => [g.id, g]));
+    return pictures.filter((p) => byId.has(p.id))
+      .map((p) => ({ ...p, progress: byId.get(p.id) }))
+      .sort((a, b) => b.progress.updated - a.progress.updated);
+  }
+
+  // ---------- Backup ----------
+  function toText(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(s);
+  }
+  const toBytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+  async function backup() {
+    const pictures = await list();
+    const photos = new Map((await run('readonly', (_, p) => p.getAll())).map((p) => [p.id, p]));
+    const out = pictures.map(({ progress, ...p }) => {
+      const photo = photos.get(p.id);
+      return {
+        ...p,
+        puzzle: { ...p.puzzle, cells: toText(p.puzzle.cells) },
+        progress: { ...progress, filled: toText(progress.filled) },
+        photo: photo && { type: photo.type, bytes: toText(new Uint8Array(photo.bytes)) },
+      };
+    });
+    return { count: out.length, text: JSON.stringify({ kind: 'pixel-painter-backup', version: 1, pictures: out }) };
+  }
+
+  // Check everything before touching storage, so a bad file changes nothing.
+  function readPicture({ photo, progress, ...p }) {
+    const { n, palette } = p.puzzle;
+    const cells = toBytes(p.puzzle.cells);
+    const filled = toBytes(progress.filled);
+    const byte = (v) => Number.isInteger(v) && v >= 0 && v <= 255;
+    const fine = typeof p.id === 'string' && p.id && Number.isInteger(n) && n > 0 && n <= 256 &&
+      cells.length === n * n && filled.length === n * n && filled.every((v) => v <= 1) &&
+      Array.isArray(palette) && palette.length > 0 && palette.length <= 255 &&
+      palette.every((c) => c.rgb.length === 3 && c.rgb.every(byte)) &&
+      cells.every((c) => c < palette.length);
+    if (!fine) throw new Error('Damaged picture');
+    const count = palette.map(() => 0);
+    cells.forEach((c) => count[c]++);
+    return {
+      picture: { ...p, puzzle: { n, cells, palette: palette.map((c, i) => ({ rgb: c.rgb, count: count[i] })) } },
+      photo: photo && { type: String(photo.type), bytes: toBytes(photo.bytes).buffer },
+      progress: { ...progress, id: p.id, updated: Number(progress.updated) || 0, filled },
+    };
+  }
+
+  // Adds missing pictures and keeps all painting from both copies. Deletes nothing.
+  async function restore(text) {
+    const file = JSON.parse(text);
+    if (file.kind !== 'pixel-painter-backup' || file.version !== 1) throw new Error('Not a backup');
+    const items = file.pictures.map(readPicture);
+    const have = new Set((await list()).map((p) => p.id));
+    await run('readwrite', (pictures, photos, all) => {
+      for (const { picture, photo, progress } of items) {
+        if (have.has(picture.id)) mergeInto(all, progress);
+        else {
+          pictures.put(picture);
+          if (photo) photos.put({ id: picture.id, ...photo });
+          all.put(progress);
+        }
+      }
+    });
+    return { total: items.length, added: items.filter((i) => !have.has(i.picture.id)).length };
+  }
+
+  return { add, saveProgress, remove, list, backup, restore };
+})();

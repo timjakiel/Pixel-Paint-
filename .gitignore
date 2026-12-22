@@ -1,0 +1,5 @@
+# Personal photos, notes, gifts and backups never belong in this public repo.
+*.json
+*.jpg
+*.jpeg
+*.heic
