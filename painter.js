@@ -14,6 +14,7 @@ const Painter = (() => {
   let onLeave = () => {};
   let onStroke = () => {};
   let onDone = () => {};
+  let onNoHints = () => {};
   let unsaved = false;
   const cam = { x: 0, y: 0, z: 1 }; // top-left corner and square size, in screen points
   let moving = false; // lets a busy picture draw the quick way
@@ -57,13 +58,13 @@ const Painter = (() => {
     if (job.board.draw(ctx, { cam, W, H, dpr, moving: moving || Boolean(ping), now })) redraw();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (ping) {
-      const t = (now - (ping.start ??= now)) / 1400;
+      const t = (now - (ping.start ??= now)) / 6000; // hints are precious, so the circle lingers
       if (t >= 1) ping = null;
       else {
         const spot = job.board.place(ping.i);
         const px = x + spot.x * z;
         const py = y + spot.y * z;
-        const r = Math.max(18, spot.r * z * 1.3) * (1 + (calm.matches ? 0 : 0.35 * Math.abs(Math.sin(t * 9))));
+        const r = Math.max(18, spot.r * z * 1.3) * (1 + (calm.matches ? 0 : 0.35 * Math.abs(Math.sin(t * 38))));
         for (const [w, s] of [[7, '#fff'], [4, '#d43d4c']]) {
           ctx.lineWidth = w;
           ctx.strokeStyle = s;
@@ -363,6 +364,12 @@ const Painter = (() => {
       }
       return best;
     };
+    if (ping) { // still circled: go back to it for free
+      const spot = board.place(ping.i);
+      flyTo(spot.x, spot.y, Math.max(cam.z, Math.min(board.closest, board.findZoom(ping.i))));
+      return;
+    }
+    if (!Hints.use()) { onNoHints(); return; }
     let i = search();
     if (i < 0) { seen.clear(); i = search(); }
     board.group(i).forEach((k) => seen.add(k));
@@ -413,7 +420,8 @@ const Painter = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); });
   addEventListener('pagehide', leaving);
 
-  function open({ id, puzzle, progress }, { stroke, leave, done }) {
+  function open({ id, puzzle, progress }, { stroke, leave, done, noHints }) {
+    onNoHints = noHints;
     onDone = done;
     onStroke = stroke;
     onLeave = leave;

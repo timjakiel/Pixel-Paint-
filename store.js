@@ -3,13 +3,15 @@
 //   photos:   the cropped photo, kept for the finish
 //   progress: which squares are painted, written after every stroke
 //   drafts:   pictures waiting in the gift maker
+//   extras:   the hint count
 const Store = (() => {
-  const STORES = ['pictures', 'photos', 'progress', 'drafts'];
+  const STORES = ['pictures', 'photos', 'progress', 'drafts', 'extras'];
+  const HINTS = { start: 3, each: 3, cap: 10 };
   let opening = null;
 
   function connect() {
     opening ??= new Promise((done, fail) => {
-      const ask = indexedDB.open('pixel-painter', 2);
+      const ask = indexedDB.open('pixel-painter', 3);
       ask.onupgradeneeded = () => {
         for (const name of STORES) {
           if (!ask.result.objectStoreNames.contains(name)) ask.result.createObjectStore(name, { keyPath: 'id' });
@@ -62,7 +64,7 @@ const Store = (() => {
       const filled = progress.filled.slice();
       old.filled.forEach((v, i) => { if (v) filled[i] = 1; });
       const newest = progress.updated >= old.updated ? progress : old;
-      all.put({ ...newest, filled, revealed: Boolean(old.revealed || progress.revealed) });
+      all.put({ ...newest, filled, revealed: Boolean(old.revealed || progress.revealed), paid: Boolean(old.paid || progress.paid) });
     };
   }
 
@@ -130,6 +132,37 @@ const Store = (() => {
 
   const photo = (id) => run('readonly', (_, photos) => photos.get(id));
 
+  // ---------- Hints ----------
+  // Reads the count, hands it to `change`, and saves what comes back.
+  function withHints(extras, change) {
+    const ask = extras.get('hints');
+    ask.onsuccess = () => {
+      const left = Math.min(HINTS.cap, Math.max(0, change(ask.result?.left ?? HINTS.start)));
+      extras.put({ id: 'hints', left });
+    };
+  }
+  const hints = async () => (await run('readonly', (_, __, ___, ____, extras) => extras.get('hints')))?.left ?? HINTS.start;
+  const useHint = () => run('readwrite', (_, __, ___, ____, extras) => withHints(extras, (n) => n - 1));
+
+  // Pays for a finished picture, once. Both changes are saved together, so
+  // closing the app halfway can't lose the hints or pay twice.
+  async function earnHints(id) {
+    const out = { added: 0 };
+    await run('readwrite', (_, __, all, ___, extras) => {
+      const ask = all.get(id);
+      ask.onsuccess = () => {
+        const progress = ask.result;
+        if (!progress || progress.paid || !progress.filled.every(Boolean)) return;
+        all.put({ ...progress, paid: true });
+        withHints(extras, (n) => {
+          out.added = Math.max(0, Math.min(HINTS.cap, n + HINTS.each) - n);
+          return n + out.added;
+        });
+      };
+    });
+    return { ...out, left: await hints() };
+  }
+
   // ---------- Gift maker drafts ----------
   const saveDraft = (draft) => run('readwrite', (_, __, ___, drafts) => { drafts.put(draft); });
   const removeDraft = (id) => run('readwrite', (_, __, ___, drafts) => { drafts.delete(id); });
@@ -191,7 +224,8 @@ const Store = (() => {
     const pictures = await list();
     const photos = new Map((await run('readonly', (_, p) => p.getAll())).map((p) => [p.id, p]));
     const out = pictures.map((p) => wrap(p, photos.get(p.id)));
-    return { count: out.length, text: JSON.stringify({ kind: 'pixel-painter-backup', version: 1, pictures: out }) };
+    const text = JSON.stringify({ kind: 'pixel-painter-backup', version: 1, hints: await hints(), pictures: out });
+    return { count: out.length, text };
   }
 
   // Check everything before touching storage, so a bad file changes nothing.
@@ -231,7 +265,9 @@ const Store = (() => {
     // The first gift goes at the top of the gallery.
     if (gift) items.forEach((it, i) => { it.progress.updated = Date.now() - i; });
     const have = new Set((await list()).map((p) => p.id));
-    await run('readwrite', (pictures, photos, all) => {
+    await run('readwrite', (pictures, photos, all, _, extras) => {
+      // Keep whichever hint count is higher, so restoring never costs her any.
+      if (!gift && Number.isInteger(file.hints)) withHints(extras, (n) => Math.max(n, file.hints));
       for (const { picture, photo, progress } of items) {
         if (have.has(picture.id)) {
           if (gift) { // opened again, perhaps with a corrected note
@@ -248,5 +284,5 @@ const Store = (() => {
     return { gift, total: items.length, added: items.filter((i) => !have.has(i.picture.id)).length };
   }
 
-  return { add, saveProgress, remove, list, photo, saveDraft, removeDraft, drafts, wrapGift, backup, openFile };
+  return { add, saveProgress, remove, list, photo, saveDraft, removeDraft, drafts, HINTS, hints, useHint, earnHints, wrapGift, backup, openFile };
 })();

@@ -82,7 +82,7 @@ const GiftMaker = (() => {
     // Built right in the tap, because Safari only shares straight after a tap.
     $('saveGift').addEventListener('click', () => {
       keepAll();
-      app.shareFile(new File([Store.wrapGift(drafts)], 'pixel-paint-gift.json', { type: 'application/json' }));
+      app.shareFile(new File([Store.wrapGift(drafts)], 'dabble-gift.json', { type: 'application/json' }));
     });
     $('leaveMaker').addEventListener('click', () => { keepAll(); app.leave(); });
   }

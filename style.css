@@ -112,7 +112,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:9px;bac
 
 /* Painting */
 #painter{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
-#painter header{display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+#painter header{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
 #painter header button{min-height:44px;padding:0 14px;flex:none}
 .status{flex:1;text-align:center;font-variant-numeric:tabular-nums;font-size:15px}
 .track{height:6px;border-radius:3px;background:var(--field);margin-top:4px;overflow:hidden}
@@ -129,10 +129,13 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:9px;bac
 #find svg,.icon svg{width:22px;height:22px;fill:currentColor}
 #find svg{margin-right:6px}
 .icon .line{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#music[aria-pressed=true] .when-off,#music[aria-pressed=false] .when-on{display:none}
 #painter header .icon{width:44px;padding:0}
 #spotBox small{display:block;font-size:14px;font-weight:500}
 #spotBox button{min-height:64px;padding:10px 18px}
 #spotBox .close{min-height:48px;background:none}
 #spotBox [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #find{flex:none;min-height:56px;padding:0 14px;background:var(--go);color:var(--go-ink)}
+#hintCount{min-width:1.2em;font-size:19px;font-variant-numeric:tabular-nums}
+#find.empty{background:var(--field);color:var(--soft)}
 @media(min-width:900px) and (min-height:560px){#welcome{grid-template-columns:1.2fr 1fr;min-height:100vh}#hero{height:100vh}}

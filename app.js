@@ -12,7 +12,7 @@
       shapes: { colors: 48, hint: 'Tiny', minArea: 14, thin: 1.5, passes: 1 } },
   ];
   const START_SIZE = 'medium';
-  const VERSION = '5.4'; // keep the same as in sw.js
+  const VERSION = '6.0'; // keep the same as in sw.js
   const MAX_PHOTO = 2048; // longest side kept in memory; iPhones limit canvas size
 
   const $ = (id) => document.getElementById(id);
@@ -346,11 +346,13 @@
   function paintPicture(picture) {
     if (isDone(picture)) { finishPicture(picture); return; }
     show(null);
+    Music.start(); // carries on through the finish, until she goes back to the gallery
     Painter.open(picture, {
       stroke: (progress) => {
         saving = Store.saveProgress({ ...progress, updated: Date.now() }).catch(() => say(NOT_SAVING));
       },
       leave: async () => { await saving; await openGallery(); },
+      noHints: () => say(`No hints left. Finish a picture to earn ${Store.HINTS.each} more, or tap the eye to make them easier to spot.`),
       done: async () => {
         await saving;
         finishPicture((await Store.list().catch(() => [])).find((p) => p.id === picture.id)
@@ -382,6 +384,9 @@
     Finish.open({
       art: canvas, artName: shapes ? 'Shapes' : 'Pixels', crisp: !shapes, photo, title: picture.title || 'You finished it!', note: picture.note ?? '', fresh: !picture.progress.revealed,
     });
+    const added = await Hints.earn(picture.id);
+    $('earned').hidden = !added;
+    $('earned').textContent = `You earned ${added} ${added === 1 ? 'hint' : 'hints'}. You have ${Hints.left()} now.`;
     if (!picture.progress.revealed) {
       Store.saveProgress({ ...picture.progress, revealed: true }).catch(() => {}); // worst case, it melts again
     }
@@ -419,6 +424,10 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     return true;
   }
+
+  function showMusic() { $('music').setAttribute('aria-pressed', Music.isOn()); }
+  $('music').addEventListener('click', () => { Music.setOn(!Music.isOn()); showMusic(); });
+  showMusic();
 
   // ---------- Gallery ----------
   const countOf = (p) => p.progress.filled.reduce((a, b) => a + b, 0);
@@ -458,6 +467,7 @@
   }
 
   async function openGallery() {
+    Music.stop();
     let pictures = [];
     try {
       pictures = await Store.list();
@@ -521,7 +531,7 @@
       const { count, text } = await Store.backup();
       const d = new Date();
       const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0')).join('-');
-      backupFile = new File([text], `pixel-paint-backup-${day}.json`, { type: 'application/json' });
+      backupFile = new File([text], `dabble-backup-${day}.json`, { type: 'application/json' });
       $('backupText').textContent = framed
         ? "Backups work in the Home Screen app. This test page isn't allowed to save files."
         : count
@@ -549,6 +559,7 @@
     try {
       const { gift, total, added } = await Store.openFile(await file.text());
       navigator.storage?.persist?.().catch(() => {});
+      Hints.load();
       text = gift
         ? added ? `${added} ${added === 1 ? 'gift is' : 'gifts are'} waiting for you.` : 'You already have this gift. Your painting is safe.'
         : added

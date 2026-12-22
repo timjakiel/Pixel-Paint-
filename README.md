@@ -1,4 +1,4 @@
-# Pixel Paint
+# Dabble
 
 Turn a photo into a numbered picture and paint it, as pixels or as shapes. It runs in the browser, works offline, and keeps every photo on the phone.
 
@@ -14,6 +14,8 @@ Plain HTML, CSS and JavaScript, with nothing to install or build. GitHub Pages s
 | `boards.js` | Draws the picture being painted: squares or shapes |
 | `painter.js` | The painting screen: fingers, zoom, color bar |
 | `store.js` | Saving, backup and restore |
+| `hints.js` | The limited hints |
+| `music.js` | Quiet background music, made by the phone as it plays |
 | `finish.js` | The melt into the photo, and the note |
 | `gift.js` | The hidden gift maker. Tap the big heading five times quickly to open it |
 | `app.js` | The gallery, photo framing and moving between screens |
