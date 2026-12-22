@@ -2,6 +2,8 @@
 // and answers questions about its items (squares or shapes). Moving, zooming, the
 // color bar and saving live in painter.js and are the same for both.
 //
+// Matching squares and shapes are easy or hard to spot, whichever she chose.
+//
 // `see` is what the screen currently shows: { cam, W, H, dpr, color, moving }.
 const Boards = (() => {
   const css = (rgb) => `rgb(${rgb.join(',')})`;
@@ -17,15 +19,29 @@ const Boards = (() => {
     const tiles = document.createElement('canvas'); // every number, drawn once and reused
     let TILE = 0; // size of one number tile, in real pixels
 
-    // Unfilled squares are grey. The chosen color's squares are yellow, which
-    // stands out from grey, or blue if the paint itself is yellowish.
-    function refresh(color) {
+    // The faint check over matching squares when they are hard to spot. It only
+    // shows once she has zoomed in, so finding them takes some hunting.
+    const CHECKS = 48;
+    const check = document.createElement('canvas');
+    check.width = check.height = CHECKS;
+    const checkCtx = check.getContext('2d');
+    for (let k = 0; k < 16; k++) {
+      const row = k >> 2;
+      checkCtx.fillStyle = (row + k) % 2 ? 'rgba(255,255,255,.2)' : 'rgba(0,0,0,.07)';
+      checkCtx.fillRect((k % 4) * 12, row * 12, 12, 12);
+    }
+    let hunting = -1; // the color to draw checks on, or -1
+
+    // Unfilled squares are grey. When easy to spot, the chosen color's squares
+    // are yellow, or blue if the paint itself is yellowish.
+    function refresh(color, easy) {
+      hunting = easy ? -1 : color;
       const [r, g, b] = palette[color].rgb;
       const glow = r > 170 && g > 130 && b < 150 ? [98, 214, 255] : [255, 214, 64];
       const img = baseCtx.createImageData(n, n);
       cells.forEach((c, i) => {
         const v = Converter.grey(palette[c].rgb);
-        img.data.set(filled[i] ? palette[c].rgb : c === color ? glow : [v, v, v], i * 4);
+        img.data.set(filled[i] ? palette[c].rgb : easy && c === color ? glow : [v, v, v], i * 4);
         img.data[i * 4 + 3] = 255;
       });
       baseCtx.putImageData(img, 0, 0);
@@ -70,6 +86,7 @@ const Boards = (() => {
           const i = r * n + c;
           if (filled[i]) continue;
           const p = cells[i];
+          if (p === hunting) ctx.drawImage(check, x + c * z, y + r * z, z, z);
           ctx.drawImage(tiles, (p % 8) * TILE, (p >> 3) * TILE, TILE, TILE, x + c * z, y + r * z, z, z);
         }
       }
@@ -105,7 +122,7 @@ const Boards = (() => {
       refresh, draw, at, near,
       place: (i) => ({ x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5, r: 0.6 }),
       findZoom: () => COMFY,
-      // "Find one" treats close neighbors as visited too, so it moves on.
+      // A hint treats close neighbors as visited too, so it moves on.
       group(i) {
         const out = [];
         for (let r = Math.max(0, Math.floor(i / n) - 4); r <= Math.min(n - 1, Math.floor(i / n) + 4); r++) {
@@ -133,18 +150,24 @@ const Boards = (() => {
     let sheetOld = true;
 
     // Shapes waiting for the chosen color get a grey check pattern.
-    const check = document.createElement('canvas');
-    check.width = check.height = 16;
-    const checkCtx = check.getContext('2d');
-    checkCtx.fillStyle = '#dfe3e6';
-    checkCtx.fillRect(0, 0, 16, 16);
-    checkCtx.fillStyle = '#b3bbc1';
-    checkCtx.fillRect(0, 0, 8, 8);
-    checkCtx.fillRect(8, 8, 8, 8);
+    function checks(light, dark) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = light;
+      g.fillRect(0, 0, 16, 16);
+      g.fillStyle = dark;
+      g.fillRect(0, 0, 8, 8);
+      g.fillRect(8, 8, 8, 8);
+      return c;
+    }
+    const bold = checks('#dfe3e6', '#b3bbc1');
+    const faint = checks('#fafbfb', '#e6e9eb');
+    let easy = false;
 
     // Draw a set of shapes. `z` is how many screen points one picture unit takes.
     function paintShapes(g, list, z) {
-      const pattern = g.createPattern(check, 'repeat');
+      const pattern = g.createPattern(easy ? bold : faint, 'repeat');
       pattern.setTransform(new DOMMatrix().scale(5 / 8 / z)); // checks stay the same size on screen
       const open = [];
       for (const i of list) {
@@ -174,13 +197,14 @@ const Boards = (() => {
         const px = Math.min(22, s.r * z * (label.length > 1 ? 1.05 : 1.35));
         if (px < 7) continue;
         g.font = `600 ${px / z}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
-        if (s.color === color) {
+        const stands = easy && s.color === color;
+        if (stands) {
           g.lineWidth = 3 / z;
           g.lineJoin = 'round';
           g.strokeStyle = '#fff';
           g.strokeText(label, s.x, s.y);
         }
-        g.fillStyle = s.color === color ? '#111' : '#56636a';
+        g.fillStyle = stands ? '#111' : '#56636a';
         g.fillText(label, s.x, s.y);
       }
     }
@@ -251,7 +275,7 @@ const Boards = (() => {
       closest: 14,
       colorOf: shapes.map((s) => s.color),
       tooFar: () => false,
-      refresh(c) { color = c; sheetOld = true; },
+      refresh(c, isEasy) { color = c; easy = isEasy; sheetOld = true; },
       draw, at, near,
       place: (i) => shapes[i],
       findZoom: (i) => 12 / shapes[i].r,

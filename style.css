@@ -123,5 +123,13 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:9px;bac
 #bar span{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
 #bar [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #bar .done b{opacity:.45}
+#find svg,.icon svg{width:22px;height:22px;fill:currentColor}
+#find svg{margin-right:6px}
+.icon .line{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#painter header .icon{width:44px;padding:0}
+#spotBox small{display:block;font-size:14px;font-weight:500}
+#spotBox button{min-height:64px;padding:10px 18px}
+#spotBox .close{min-height:48px;background:none}
+#spotBox [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #find{flex:none;min-height:56px;padding:0 14px;background:var(--go);color:var(--go-ink)}
 @media(min-width:900px) and (min-height:560px){#welcome{grid-template-columns:1.2fr 1fr;min-height:100vh}#hero{height:100vh}}

@@ -1,4 +1,4 @@
-// The painting screen: fingers, zoom, the color bar, "Find one" and saving.
+// The painting screen: fingers, zoom, the color bar, hints and saving.
 // boards.js draws the picture and knows where its squares or shapes are.
 const Painter = (() => {
   const $ = (id) => document.getElementById(id);
@@ -8,6 +8,9 @@ const Painter = (() => {
 
   let job = null; // { id, puzzle, board, filled, left } for the picture being painted
   let color = 0;
+  const SPOT = 'pixel-painter-spot';
+  let easy = false; // hunting for the squares is half the fun, so hard is normal
+  try { easy = localStorage.getItem(SPOT) === 'easy'; } catch { /* stays hard */ }
   let onLeave = () => {};
   let onStroke = () => {};
   let onDone = () => {};
@@ -18,8 +21,8 @@ const Painter = (() => {
   let W = 0;
   let H = 0;
   let glide = null; // running camera movement
-  let ping = null; // square or shape circled by "Find one"
-  let seen = new Set(); // what "Find one" already visited
+  let ping = null; // square or shape circled by a hint
+  let seen = new Set(); // what hints already visited
 
   // ---------- Drawing ----------
   let queued = false;
@@ -324,7 +327,7 @@ const Painter = (() => {
     ping = null;
     updateChip(old);
     updateCounts();
-    job.board.refresh(color);
+    job.board.refresh(color, easy);
     redraw();
     const bar = $('bar');
     const chip = chips[c].b;
@@ -345,7 +348,7 @@ const Painter = (() => {
   }
 
   // Nearest unfilled square or shape of this color that hasn't been visited yet.
-  function findOne() {
+  function hint() {
     if (!job.left[color]) { nextColor(); return; }
     const { board } = job;
     const mid = toGrid({ x: W / 2, y: H / 2 });
@@ -368,7 +371,24 @@ const Painter = (() => {
     flyTo(spot.x, spot.y, Math.max(cam.z, Math.min(board.closest, board.findZoom(i))));
   }
 
-  $('find').addEventListener('click', findOne);
+  $('find').addEventListener('click', hint);
+
+  // ---------- Easy or hard to spot ----------
+  function setEasy(on) {
+    easy = on;
+    try { localStorage.setItem(SPOT, on ? 'easy' : 'hard'); } catch { /* it still works until she closes the app */ }
+    job.board.refresh(color, easy);
+    redraw();
+    $('spotBox').close();
+  }
+  $('spot').addEventListener('click', () => {
+    $('spotHard').setAttribute('aria-pressed', !easy);
+    $('spotEasy').setAttribute('aria-pressed', easy);
+    $('spotBox').showModal();
+  });
+  $('spotHard').addEventListener('click', () => setEasy(false));
+  $('spotEasy').addEventListener('click', () => setEasy(true));
+
   $('whole').addEventListener('click', showAll);
   $('leave').addEventListener('click', () => { save(true); $('painter').hidden = true; fingers.clear(); mode = 'none'; onLeave(); });
   new ResizeObserver(resize).observe(view);
