@@ -1,8 +1,8 @@
-// Rainy day lofi, made up as it goes by the phone itself. There is no
+// Smooth, quiet jazz, made up as it goes by the phone itself. There is no
 // recording, so there is nothing to download or license, and it never runs out.
 const Music = (() => {
   const KEY = 'dabble-music';
-  const LEVEL = 0.8; // overall loudness
+  const LEVEL = 0.7; // overall loudness
   const FADE = 2.5; // seconds
   const hz = (note) => 440 * 2 ** ((note - 69) / 12);
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -44,16 +44,16 @@ const Music = (() => {
   });
   // When the keys play in a bar, in beats, and how hard.
   const COMPS = [
-    [[0, 1], [1.5, 0.6], [2.5, 0.75]],
-    [[0, 0.9], [2, 0.75], [3.5, 0.55]],
-    [[0.5, 0.8], [1.5, 0.6], [3, 0.8]],
-    [[0, 1], [1, 0.5], [2.5, 0.8], [3.5, 0.5]],
+    [[0, 0.9]],
+    [[0, 0.9], [2.5, 0.5]],
+    [[0, 0.85], [1.5, 0.45]],
+    [[0.5, 0.75], [2.5, 0.55]],
   ];
   // Rhythms for the tune: which of the 16 half-beats in two bars get a note.
   const RIFFS = [
-    [0, 3, 4, 6, 10, 11, 12], [1, 2, 3, 6, 8, 11], [0, 2, 3, 5, 8, 10, 11, 14], [3, 4, 6, 7, 11, 12, 14], [0, 1, 3, 6, 9, 11, 12],
+    [1, 3, 4, 8], [0, 3, 6], [3, 4, 6, 10], [2, 3, 6, 11], [1, 2, 6, 8],
   ];
-  const KICKS = [[0, 1.5, 2.5], [0, 2.5], [0, 1.75, 2.5, 3.5], [0, 0.75, 2.5]];
+  const KICKS = [[0], [0, 2.5], [0, 2]];
   const PLAN = ['intro', 'intro', ...Array(8).fill('a'), ...Array(8).fill('b'), ...Array(8).fill('a'), 'out', 'out'];
 
   // Sets up the sound on any audio context and returns a function that writes
@@ -80,17 +80,17 @@ const Music = (() => {
     wet.gain.value = 0.35;
     room.connect(wet).connect(out);
 
-    // Keys and tune go through a dull filter, like an old tape.
+    // Keys, tune and bass go through a dull filter, for a warm, rounded sound.
     const tape = ctx.createBiquadFilter();
     tape.type = 'lowpass';
-    tape.frequency.value = 2600;
+    tape.frequency.value = 1900;
     tape.connect(out);
     tape.connect(room);
-    // A slow wobble in pitch, also like an old tape.
+    // A slow, slight wobble in pitch.
     const wobble = ctx.createOscillator();
     const depth = ctx.createGain();
     wobble.frequency.value = 0.45;
-    depth.gain.value = 5; // hundredths of a semitone
+    depth.gain.value = 4; // hundredths of a semitone
     wobble.connect(depth);
     wobble.start();
 
@@ -119,14 +119,30 @@ const Music = (() => {
       }
     }
 
+    // The electric piano's gentle pulse.
+    const keys = ctx.createGain();
+    const pulse = ctx.createOscillator();
+    const swell = ctx.createGain();
+    keys.connect(tape);
+    pulse.frequency.value = 4.2;
+    swell.gain.value = 0.13;
+    pulse.connect(swell).connect(keys.gain);
+    pulse.start();
+
     // An electric piano note: a round body and a small bell on top.
     function key(note, start, loud, length) {
-      tone('triangle', note, start, 0.012, length, 0.075 * loud, tape);
-      tone('sine', note + 12, start, 0.008, length * 0.5, 0.028 * loud, tape);
-      tone('sine', note + 28, start, 0.004, 0.35, 0.008 * loud, tape);
+      tone('triangle', note, start, 0.02, length, 0.068 * loud, keys);
+      tone('sine', note + 12, start, 0.012, length * 0.5, 0.02 * loud, keys);
+      tone('sine', note + 28, start, 0.006, 0.3, 0.004 * loud, keys);
     }
 
-    function brush(start, type, freq, fall, peak) {
+    // The tune: breathy and round, easing into each note like a soft horn.
+    function lead(note, start, loud, length) {
+      tone('sine', note, start, 0.07, length, 0.085 * loud, tape);
+      tone('triangle', note, start, 0.09, length * 0.8, 0.028 * loud, tape);
+    }
+
+    function brush(start, type, freq, fall, peak, rise = 0.004) {
       const source = ctx.createBufferSource();
       source.buffer = noise;
       source.loop = true;
@@ -135,18 +151,19 @@ const Music = (() => {
       filter.type = type;
       filter.frequency.value = freq;
       filter.connect(out);
-      strike(source, start, 0.004, fall, peak, filter);
+      strike(source, start, rise, fall, peak, filter);
       const free = source.onended;
       source.onended = () => { free(); filter.disconnect(); };
     }
-    const kick = (start, loud) => tone('sine', 52, start, 0.004, 0.28, 0.2 * loud, out, 31);
-    const snare = (start) => { brush(start, 'bandpass', 1700, 0.2, 0.1); tone('triangle', 57, start, 0.003, 0.1, 0.045, out, 51); };
-    const hat = (start, loud) => brush(start, 'highpass', 6500, 0.06, 0.024 * loud);
+    const kick = (start, loud) => tone('sine', 48, start, 0.008, 0.26, 0.11 * loud, out, 32);
+    const tap = (start) => brush(start, 'bandpass', 2100, 0.26, 0.036, 0.012); // a brush on the snare
+    const sweep = (start) => brush(start, 'bandpass', 3000, 0.4, 0.009, 0.16); // and dragged across it
+    const ride = (start, loud) => brush(start, 'highpass', 7500, 0.16, 0.009 * loud);
 
     // The bass has a quieter copy an octave up, because phone speakers lose low notes.
     function bass(note, start, length, loud) {
-      tone('triangle', note, start, 0.015, length, 0.15 * loud, tape);
-      tone('sine', note + 12, start, 0.015, length, 0.06 * loud, tape);
+      tone('sine', note, start, 0.03, length, 0.15 * loud, tape);
+      tone('triangle', note + 12, start, 0.03, length, 0.035 * loud, tape);
     }
 
     const loose = () => Math.random() * 0.014; // nobody plays exactly on the beat
@@ -171,7 +188,7 @@ const Music = (() => {
     function newSong() {
       song = other(SONGS, song);
       home = (home + pick([2, 3, 5, 7, 9])) % 12;
-      beat = 60 / (82 + Math.random() * 8);
+      beat = 60 / (70 + Math.random() * 6);
       const first = riff();
       riffs = { a: first, b: riff(first) };
       const comp = pick(COMPS);
@@ -181,11 +198,11 @@ const Music = (() => {
       bar = 0;
     }
 
-    // The chord's notes in the middle of the keyboard. The whole hand moves up or
-    // down each time instead of sitting in one place.
+    // The chord's notes in the middle of the keyboard. The hand shifts a little
+    // every time instead of sitting in one place.
     function voicing({ root, kind }) {
       const from = (low) => KINDS[kind].map((n) => low + (((home + root + n - low) % 12) + 12) % 12).sort((a, b) => a - b);
-      const ways = [51, 53, 55, 57, 59, 61].map(from).filter((notes) => Math.abs(notes[3] - top) >= 3);
+      const ways = [52, 54, 56, 58].map(from).filter((notes) => Math.abs(notes[3] - top) >= 2);
       const notes = pick(ways.length ? ways : [from(56)]);
       top = notes[3];
       return notes;
@@ -218,44 +235,40 @@ const Music = (() => {
       // Two chords in a bar: make sure the second one gets its own hit.
       if (chords.length > 1 && !hits.some(([b]) => b === 2 || b === 2.5)) hits.push([2, 0.8]);
       for (const [b, loud] of hits) {
-        shapes[chords.indexOf(chordAt(b))].forEach((note, i) => key(note, swing(b) + i * 0.014 + loose(), loud * 0.85, drums ? 1.6 : 3.4));
+        shapes[chords.indexOf(chordAt(b))].forEach((note, i) => key(note, swing(b) + i * 0.022 + loose(), loud * 0.85, drums ? 3 : 4));
       }
 
       const low = (c) => 36 + (home + c.root) % 12 + ((home + c.root) % 12 < 4 ? 12 : 0);
       if (chords.length > 1) {
-        bass(low(chords[0]), swing(0), 1.1, 1);
-        bass(low(chords[1]), swing(2), 1.1, 1);
+        bass(low(chords[0]), swing(0), 1.6, 1);
+        bass(low(chords[1]), swing(2), 1.6, 0.9);
       } else {
-        bass(low(chords[0]), swing(0), drums ? 1.2 : 2.6, 1);
-        if (drums) {
-          bass(low(chords[0]) + (KINDS[chords[0].kind].includes(6) ? 6 : 7), swing(1.5), 0.7, 0.7);
-          bass(low(chords[0]), swing(2.5), 1, 0.85);
-        }
+        bass(low(chords[0]), swing(0), drums ? 1.9 : 3, 1);
+        if (drums) bass(low(chords[0]) + (KINDS[chords[0].kind].includes(6) ? 6 : 7), swing(bar % 2 ? 2 : 2.5), 1.3, 0.75);
       }
 
       if (drums) {
-        const fill = inPart === 7;
-        kicks[half].forEach((b, i) => kick(swing(b), i ? 0.75 : 1));
-        snare(swing(1) + loose());
-        snare(swing(3) + loose());
-        if (fill) snare(swing(3.5));
-        for (let b = 0; b < 4; b += 0.5) hat(swing(b) + loose(), b % 1 ? 0.6 : 1);
-        if (Math.random() < 0.4) hat(swing(pick([1.75, 3.75])), 0.45);
+        kicks[half].forEach((b, i) => kick(swing(b), i ? 0.7 : 1));
+        tap(swing(1) + loose());
+        tap(swing(3) + loose());
+        sweep(swing(0));
+        sweep(swing(2));
+        for (const [b, loud] of [[0, 0.8], [1, 1], [1.5, 0.5], [2, 0.8], [3, 1], [3.5, 0.5]]) ride(swing(b) + loose(), loud);
       }
 
-      // The tune: a two-bar riff that comes back over new chords, then lands on a
-      // long note at the end of the part. It sits higher in the second half.
-      if (drums) {
+      // The tune: a two-bar riff, two bars of rest, the riff again over new chords,
+      // then one long note. It sits higher in the second half.
+      if (drums && inPart % 4 < 2 || inPart === 7) {
         const { slots, shape } = riffs[half];
-        const middle = (half === 'b' ? 78 : 74) - (inPart % 4 >= 2 ? 2 : 0);
+        const middle = half === 'b' ? 76 : 72;
         const second = inPart % 2;
-        if (inPart === 7) key(suits(middle, chordAt(0), true), swing(0) + loose(), 0.95, 3);
+        if (inPart === 7) lead(suits(middle, chordAt(0), true), swing(0) + loose(), 0.8, 3.2);
         else {
           slots.forEach((slot, i) => {
             if (slot >= 8 !== Boolean(second)) return;
             const b = (slot % 8) / 2;
-            const want = Math.max(66, Math.min(86, middle + shape[i] * 2));
-            key(suits(want, chordAt(b), b % 1 === 0), swing(b) + loose(), 0.95, 1.3);
+            const want = Math.max(65, Math.min(81, middle + shape[i] * 2));
+            lead(suits(want, chordAt(b), b % 1 === 0), swing(b) + loose(), 0.8, 2);
           });
         }
       }
